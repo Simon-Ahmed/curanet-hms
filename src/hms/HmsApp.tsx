@@ -32,16 +32,20 @@ import {
 import { useAuth } from '../App';
 import { supabase } from '../lib/supabase';
 import { CURANET_BRAND } from '../lib/brand';
+import {
+  FALLBACK_MODULE_CATALOGUE,
+  fallbackPlanEntitlement,
+  loadCatalogueAndPlan,
+  resolveEffectivePermissions,
+  type ModuleCatalogItem,
+  type ModulePermissionSet,
+  type ModulePlanInfo,
+} from '../lib/modules/catalogue';
 import type {
   OnboardingConfiguration,
   OnboardingHospital,
   OnboardingVersion,
 } from '../lib/onboarding/types';
-import {
-  getVisibleModules,
-  isModuleEnabledByHospital,
-  roleCanAccessModule,
-} from './configEngine';
 import { loadHmsStore, saveHmsStore, type HmsStoreData } from './hmsStore';
 import {
   AppointmentsQueuePage,
@@ -65,10 +69,17 @@ import {
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
   patient_registration: UserPlus,
+  medical_records: Stethoscope,
+  staff_roles: Users,
+  workflows: GitBranch,
+  settings: Settings,
+  audit_log: ShieldCheck,
   appointments: CalendarDays,
+  triage: Activity,
   outpatient: Stethoscope,
-  inpatient: HeartPulse,
   emergency: Activity,
+  inpatient: HeartPulse,
+  nursing: HeartPulse,
   surgery: Scissors,
   maternity: Baby,
   telehealth: Video,
@@ -85,14 +96,7 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   reports: BarChart3,
   notifications: Bell,
   patient_app: Smartphone,
-  workflows: GitBranch,
-  staff_roles: Users,
-  settings: Settings,
 };
-
-function roleStorageKey(hospitalId: string) {
-  return `curanet:hms:active-role:${hospitalId}`;
-}
 
 export default function HmsApp() {
   const location = useLocation();
@@ -103,12 +107,13 @@ export default function HmsApp() {
   const [error, setError] = useState<string | null>(null);
   const [hospital, setHospital] = useState<OnboardingHospital | null>(null);
   const [version, setVersion] = useState<OnboardingVersion | null>(null);
+  const [catalogue, setCatalogue] = useState<ModuleCatalogItem[]>(FALLBACK_MODULE_CATALOGUE);
+  const [plan, setPlan] = useState<ModulePlanInfo>(() => fallbackPlanEntitlement(undefined));
+  const [assignedRoleId, setAssignedRoleId] = useState<string>('');
   const [activeBranchId, setActiveBranchId] = useState('all');
-  const [activeRoleId, setActiveRoleId] = useState<string>('');
   const [store, setStore] = useState<HmsStoreData | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Extract moduleId reliably from /hms or /hms/<moduleId> without remounting
   const activeModuleId = useMemo(() => {
     const cleaned = location.pathname.replace(/^\/hms\/?/, '').split('/')[0];
     return cleaned || 'overview';
@@ -123,7 +128,7 @@ export default function HmsApp() {
     (async () => {
       const { data: memberships, error: memErr } = await supabase
         .from('institution_memberships')
-        .select('hospital_id, role, status, created_at')
+        .select('hospital_id, role, hospital_role_id, branch_id, department_id, status, created_at')
         .eq('user_id', user.id)
         .eq('status', 'active')
         .order('created_at', { ascending: false });
@@ -163,37 +168,35 @@ export default function HmsApp() {
         return;
       }
 
-      const { data: verRow, error: verErr } = await supabase
-        .from('onboarding_configuration_versions')
-        .select('*')
-        .eq('id', hosp.configuration_version_id)
-        .maybeSingle();
+      const matchedMem = memberships.find((m) => m.hospital_id === hosp.id) ?? memberships[0];
+      const [verRes, entitlement] = await Promise.all([
+        supabase
+          .from('onboarding_configuration_versions')
+          .select('*')
+          .eq('id', hosp.configuration_version_id)
+          .maybeSingle(),
+        loadCatalogueAndPlan(hosp.plan),
+      ]);
 
       if (cancelled) return;
-      if (verErr || !verRow) {
-        setError(verErr?.message ?? 'Your hospital workspace could not be loaded.');
+      if (verRes.error || !verRes.data) {
+        setError(verRes.error?.message ?? 'Your hospital workspace could not be loaded.');
         setLoading(false);
         return;
       }
 
-      const ver = verRow as OnboardingVersion;
-      const roles = ver.configuration?.roles?.templates ?? [];
-      let savedRole = '';
-      try {
-        savedRole = window.sessionStorage.getItem(roleStorageKey(hosp.id)) ?? '';
-      } catch {
-        savedRole = '';
-      }
-      const validSaved = roles.find((r) => r.id === savedRole)?.id;
-      const initialRole =
-        validSaved ??
-        roles.find((r) => r.id === 'hospital_admin')?.id ??
-        roles[0]?.id ??
-        'hospital_admin';
+      const ver = verRes.data as OnboardingVersion;
+      const realRoleId =
+        matchedMem.role === 'hospital_admin'
+          ? 'hospital_admin'
+          : matchedMem.hospital_role_id || '';
 
       setHospital(hosp);
       setVersion(ver);
-      setActiveRoleId(initialRole);
+      setCatalogue(entitlement.catalogue);
+      setPlan(entitlement.plan);
+      setAssignedRoleId(realRoleId);
+      if (matchedMem.branch_id) setActiveBranchId(matchedMem.branch_id);
       setStore(loadHmsStore(hosp.id, ver.configuration));
       setLoading(false);
     })();
@@ -206,40 +209,20 @@ export default function HmsApp() {
   const config: OnboardingConfiguration | null = version?.configuration ?? null;
   const roles = config?.roles?.templates ?? [];
   const activeRole = useMemo(
-    () => roles.find((r) => r.id === activeRoleId) ?? roles[0] ?? null,
-    [activeRoleId, roles],
+    () => roles.find((r) => r.id === assignedRoleId) ?? null,
+    [assignedRoleId, roles],
   );
+
+  // Strict 4-level access rule: Plan > Hospital Enabled > Assigned Role > Action
+  const effectivePermissions: Record<string, ModulePermissionSet> = useMemo(() => {
+    if (!config || !activeRole) return {};
+    return resolveEffectivePermissions({ catalogue, plan, config, role: activeRole });
+  }, [activeRole, catalogue, config, plan]);
+
   const visibleModules = useMemo(
-    () => (config ? getVisibleModules(config, activeRole) : []),
-    [activeRole, config],
+    () => catalogue.filter((m) => Boolean(effectivePermissions[m.id]?.view)),
+    [catalogue, effectivePermissions],
   );
-
-  const handleRoleChange = (nextRoleId: string) => {
-    setActiveRoleId(nextRoleId);
-    if (hospital) {
-      try {
-        window.sessionStorage.setItem(roleStorageKey(hospital.id), nextRoleId);
-      } catch {
-        // ignore storage errors
-      }
-    }
-    if (config) {
-      const nextRole = roles.find((r) => r.id === nextRoleId) ?? null;
-      if (!roleCanAccessModule(activeModuleId, nextRole, config)) {
-        navigate('/hms', { replace: true });
-      }
-    }
-  };
-
-  const updateStore = (updater: (prev: HmsStoreData) => HmsStoreData) => {
-    if (!hospital) return;
-    setStore((prev) => {
-      if (!prev) return prev;
-      const next = updater(prev);
-      saveHmsStore(hospital.id, next);
-      return next;
-    });
-  };
 
   const selectModule = (id: string) => {
     setMobileOpen(false);
@@ -274,14 +257,48 @@ export default function HmsApp() {
     );
   }
 
-  const enabledByHospital = isModuleEnabledByHospital(activeModuleId, config);
-  const allowedByRole = roleCanAccessModule(activeModuleId, activeRole, config);
+  if (!activeRole) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f7f6fb] p-6">
+        <div className="space-y-4 text-center">
+          <MissingConfigBanner message="No hospital role has been assigned to your account yet. Contact your hospital administrator." />
+          <button
+            type="button"
+            onClick={() => void logout().then(() => navigate('/login'))}
+            className="rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const updateStore = (updater: (prev: HmsStoreData) => HmsStoreData) => {
+    setStore((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      saveHmsStore(hospital.id, next);
+      return next;
+    });
+  };
+
+  const modDef = catalogue.find((m) => m.id === activeModuleId);
+  const allowedByPlan = modDef
+    ? modDef.is_core || (modDef.status === 'ready' && plan.allowed_module_ids.includes(modDef.id))
+    : false;
+  const enabledByHospital = modDef
+    ? modDef.is_core || (allowedByPlan && (config.services?.selected ?? []).includes(modDef.id))
+    : false;
+  const modulePerms = effectivePermissions[activeModuleId];
+  const allowedByRole = Boolean(modulePerms?.view);
+
   const branches = config.organization?.branches ?? [];
   const hospitalName = config.identity?.officialName || hospital.hospital_name;
 
-  const grouped = visibleModules.reduce<Record<string, typeof visibleModules>>((acc, mod) => {
-    if (!acc[mod.group]) acc[mod.group] = [];
-    acc[mod.group].push(mod);
+  const grouped = visibleModules.reduce<Record<string, ModuleCatalogItem[]>>((acc, mod) => {
+    if (!acc[mod.group_name]) acc[mod.group_name] = [];
+    acc[mod.group_name].push(mod);
     return acc;
   }, {});
 
@@ -293,11 +310,18 @@ export default function HmsApp() {
     store,
     updateStore,
     onSelectModule: selectModule,
+    effectivePermissions,
+    plan,
+    catalogue,
   };
 
   const renderMain = () => {
-    if (!enabledByHospital) return <NoAccessView moduleId={activeModuleId} reason="disabled" />;
-    if (!allowedByRole) return <NoAccessView moduleId={activeModuleId} reason="role" />;
+    if (!modDef || !allowedByPlan || !enabledByHospital) {
+      return <NoAccessView moduleId={activeModuleId} reason="disabled" />;
+    }
+    if (!allowedByRole) {
+      return <NoAccessView moduleId={activeModuleId} reason="role" />;
+    }
     switch (activeModuleId) {
       case 'overview':
         return <DashboardPage {...pageProps} />;
@@ -344,7 +368,7 @@ export default function HmsApp() {
               {hospitalName}
             </p>
             <p className="text-[10px] font-medium text-[#c4b5fd]">
-              {activeRole?.name ?? 'Staff'}
+              {activeRole.name}
             </p>
           </div>
         </div>
@@ -379,7 +403,7 @@ export default function HmsApp() {
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{mod.label}</span>
+                    <span className="truncate">{mod.name}</span>
                   </button>
                 );
               })}
@@ -390,6 +414,7 @@ export default function HmsApp() {
 
       <div className="border-t border-white/10 px-4 py-4">
         <p className="truncate text-[11px] font-medium text-white/60">{user?.email}</p>
+        <p className="mt-0.5 text-[10px] text-[#c4b5fd]">{activeRole.name} · {plan.name}</p>
         <button
           type="button"
           onClick={() => void logout().then(() => navigate('/login'))}
@@ -426,14 +451,12 @@ export default function HmsApp() {
             </button>
             <div>
               <p className="text-[11px] font-medium text-[#7c7696]">{hospitalName}</p>
-              <p className="text-sm font-semibold text-[#16132b]">
-                {activeRole?.name ?? 'Hospital Workspace'}
-              </p>
+              <p className="text-sm font-semibold text-[#16132b]">{activeRole.name}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {branches.length > 0 && (
+            {branches.length > 0 && activeRole.scope === 'organization' && (
               <select
                 value={activeBranchId}
                 onChange={(e) => setActiveBranchId(e.target.value)}
@@ -446,19 +469,9 @@ export default function HmsApp() {
                 ))}
               </select>
             )}
-
-            {roles.length > 0 && (
-              <select
-                value={activeRoleId}
-                onChange={(e) => handleRoleChange(e.target.value)}
-                aria-label="Switch role view"
-                className="rounded-xl border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1.5 text-xs font-semibold text-[#4620c4] outline-none focus:border-[#582BE8]"
-              >
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>Role: {r.name}</option>
-                ))}
-              </select>
-            )}
+            <span className="rounded-full border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1 text-[11px] font-semibold text-[#4620c4]">
+              {activeRole.name}
+            </span>
           </div>
         </header>
 

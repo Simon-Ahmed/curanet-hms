@@ -170,12 +170,22 @@ export interface RoleCapabilities {
   [key: string]: boolean;
 }
 
+export interface ModulePermissionSet {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  approve: boolean;
+  export: boolean;
+}
+
 export interface RoleTemplate {
   id: string;
   name: string;
   description: string;
   scope: RoleScope;
   capabilities: RoleCapabilities;
+  assignedModules?: string[];
+  modulePermissions?: Record<string, ModulePermissionSet>;
   sensitivity: string[];
   requiresReview: boolean;
   clinicalAccessJustified: boolean;

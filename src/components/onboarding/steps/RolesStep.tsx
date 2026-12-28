@@ -1,10 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, KeyRound, ShieldAlert, UserCog, Users } from 'lucide-react';
 import { capabilitySet, createId } from '../../../lib/onboarding/defaults';
 import {
   CAPABILITY_GROUPS,
   ROLE_SCOPE_OPTIONS,
 } from '../../../lib/onboarding/options';
+import {
+  buildDefaultRolePermissions,
+  CLINICAL_MODULE_IDS,
+  EMPTY_PERMS,
+  FALLBACK_MODULE_CATALOGUE,
+  fallbackPlanEntitlement,
+  MODULE_ACTIONS,
+  type ModuleAction,
+} from '../../../lib/modules/catalogue';
 import type { RoleTemplate } from '../../../lib/onboarding/types';
 import {
   AddButton,
@@ -33,10 +42,26 @@ const policyMultiples = [
   { key: 'releaseResults', label: 'Release diagnostic results' },
 ] as const;
 
-export default function RolesStep({ config, patch, errors }: StepProps) {
+export default function RolesStep({
+  config,
+  patch,
+  errors,
+  moduleCatalogue,
+  planEntitlement,
+}: StepProps) {
   const roles = config.roles;
   const templates = roles.templates;
   const [editingId, setEditingId] = useState<string | null>(templates[0]?.id ?? null);
+
+  const catalogue = moduleCatalogue ?? FALLBACK_MODULE_CATALOGUE;
+  const plan = planEntitlement ?? fallbackPlanEntitlement(undefined);
+  const availableModules = useMemo(() => {
+    const allowed = new Set(plan.allowed_module_ids);
+    const enabled = new Set(config.services.selected);
+    return catalogue.filter(
+      (m) => m.is_core || (m.status === 'ready' && allowed.has(m.id) && enabled.has(m.id)),
+    );
+  }, [catalogue, config.services.selected, plan.allowed_module_ids]);
 
   useEffect(() => {
     if (editingId && !templates.some((template) => template.id === editingId)) {
@@ -51,6 +76,59 @@ export default function RolesStep({ config, patch, errors }: StepProps) {
         template.id === id ? { ...template, ...next } : template,
       ),
     );
+  };
+
+  const applyDefaultsToRole = (roleId: string) => {
+    const { assignedModules, modulePermissions } = buildDefaultRolePermissions(
+      roleId,
+      availableModules.map((m) => m.id),
+    );
+    updateTemplate(roleId, { assignedModules, modulePermissions });
+  };
+
+  const toggleRoleModule = (roleId: string, moduleId: string, enabled: boolean) => {
+    const tpl = templates.find((item) => item.id === roleId);
+    if (!tpl) return;
+    const prevAssigned = new Set(tpl.assignedModules ?? Object.keys(tpl.modulePermissions ?? {}));
+    const prevMap = { ...(tpl.modulePermissions ?? {}) };
+    if (enabled) {
+      prevAssigned.add(moduleId);
+      prevMap[moduleId] = { ...(prevMap[moduleId] ?? EMPTY_PERMS), view: true };
+    } else {
+      prevAssigned.delete(moduleId);
+      delete prevMap[moduleId];
+    }
+    updateTemplate(roleId, {
+      assignedModules: Array.from(prevAssigned),
+      modulePermissions: prevMap,
+    });
+  };
+
+  const toggleRoleModuleAction = (
+    roleId: string,
+    moduleId: string,
+    action: ModuleAction,
+    checked: boolean,
+  ) => {
+    const tpl = templates.find((item) => item.id === roleId);
+    if (!tpl) return;
+    const prevMap = { ...(tpl.modulePermissions ?? {}) };
+    const current = { ...(prevMap[moduleId] ?? EMPTY_PERMS) };
+    current[action] = checked;
+    if (action !== 'view' && checked) current.view = true;
+    if (action === 'view' && !checked) {
+      current.create = false;
+      current.edit = false;
+      current.approve = false;
+      current.export = false;
+    }
+    prevMap[moduleId] = current;
+    const prevAssigned = new Set(tpl.assignedModules ?? Object.keys(prevMap));
+    if (current.view) prevAssigned.add(moduleId);
+    updateTemplate(roleId, {
+      assignedModules: Array.from(prevAssigned),
+      modulePermissions: prevMap,
+    });
   };
 
   const updateCapability = (id: string, capability: string, value: boolean) => {
@@ -218,6 +296,89 @@ export default function RolesStep({ config, patch, errors }: StepProps) {
                           placeholder="What this role is responsible for"
                         />
                       </Field>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-[#e5e0f4] bg-white p-3.5">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-[#16132b]">
+                            Assigned Modules & Permissions
+                          </p>
+                          <p className="text-[11px] text-[#6b6485]">
+                            Only modules allowed by your plan and turned on for this hospital appear here.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => applyDefaultsToRole(template.id)}
+                          className="rounded-lg border border-[#ddd5fa] bg-[#f4f1fd] px-2.5 py-1 text-[11px] font-semibold text-[#4620c4] hover:bg-[#ebe5fc]"
+                        >
+                          Apply sensible defaults
+                        </button>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-[#efecf7] text-[10px] uppercase tracking-[0.08em] text-[#7c7696]">
+                              <th className="py-2 pr-3">Module</th>
+                              <th className="py-2 px-2 text-center">Assigned</th>
+                              {MODULE_ACTIONS.map((act) => (
+                                <th key={act} className="py-2 px-2 text-center capitalize">{act}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {availableModules.map((mod) => {
+                              const assigned = Boolean(
+                                (template.assignedModules ?? []).includes(mod.id) ||
+                                  template.modulePermissions?.[mod.id]?.view,
+                              );
+                              const perms = template.modulePermissions?.[mod.id] ?? EMPTY_PERMS;
+                              return (
+                                <tr key={mod.id} className="border-b border-[#f5f2fb]">
+                                  <td className="py-2 pr-3 font-medium text-[#16132b]">
+                                    {mod.name}
+                                    {mod.is_core && (
+                                      <span className="ml-1.5 text-[9px] uppercase text-emerald-700">Core</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={assigned}
+                                      onChange={(e) => toggleRoleModule(template.id, mod.id, e.target.checked)}
+                                      className="h-3.5 w-3.5 rounded text-[#582BE8]"
+                                    />
+                                  </td>
+                                  {MODULE_ACTIONS.map((act) => (
+                                    <td key={act} className="py-2 px-2 text-center">
+                                      <input
+                                        type="checkbox"
+                                        disabled={!assigned}
+                                        checked={assigned && Boolean(perms[act])}
+                                        onChange={(e) => toggleRoleModuleAction(template.id, mod.id, act, e.target.checked)}
+                                        className="h-3.5 w-3.5 rounded text-[#582BE8] disabled:opacity-30"
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {!['hospital_admin', 'doctor', 'nurse', 'pharmacist', 'lab_technologist'].includes(template.id) &&
+                        availableModules.some(
+                          (m) =>
+                            CLINICAL_MODULE_IDS.has(m.id) &&
+                            Boolean(template.modulePermissions?.[m.id]?.view),
+                        ) && (
+                          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                            <strong>Clinical access notice:</strong> This non-clinical role has access to clinical records. Confirm this is operationally justified.
+                          </div>
+                        )}
                     </div>
 
                     <div className="mt-4 space-y-3">

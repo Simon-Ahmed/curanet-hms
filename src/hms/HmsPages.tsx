@@ -37,6 +37,12 @@ import type {
   StaffMember,
 } from './hmsStore';
 
+import type {
+  ModuleCatalogItem,
+  ModulePermissionSet,
+  ModulePlanInfo,
+} from '../lib/modules/catalogue';
+
 export interface HmsPageProps {
   hospital: OnboardingHospital;
   config: OnboardingConfiguration;
@@ -45,6 +51,9 @@ export interface HmsPageProps {
   store: HmsStoreData;
   updateStore: (updater: (prev: HmsStoreData) => HmsStoreData) => void;
   onSelectModule: (id: string) => void;
+  effectivePermissions?: Record<string, ModulePermissionSet>;
+  plan?: ModulePlanInfo;
+  catalogue?: ModuleCatalogItem[];
 }
 
 function Card({
@@ -122,7 +131,7 @@ export function NoAccessView({ moduleId, reason }: { moduleId: string; reason: '
   );
 }
 
-export function DashboardPage({ hospital, config, activeBranchId, activeRole, store, onSelectModule }: HmsPageProps) {
+export function DashboardPage({ hospital, config, activeBranchId, activeRole, store, onSelectModule, effectivePermissions }: HmsPageProps) {
   const enabled = getEnabledServiceSet(config);
   const branches = config.organization?.branches ?? [];
   const activeBranch = branches.find((b) => b.id === activeBranchId);
@@ -141,7 +150,11 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
   const lowStock = store.stock.filter((s) => s.qty <= s.reorderLevel).length;
   const currency = config.finance?.currency ?? 'ETB';
 
-  const canSee = (id: string) => roleCanAccessModule(id, activeRole, config);
+  const canSee = (id: string) =>
+    effectivePermissions ? Boolean(effectivePermissions[id]?.view) : roleCanAccessModule(id, activeRole, config);
+  const canCreatePatient = effectivePermissions
+    ? Boolean(effectivePermissions.patient_registration?.create)
+    : hasCap(activeRole, 'registerPatients');
 
   return (
     <div className="space-y-6">
@@ -156,7 +169,7 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canSee('patient_registration') && hasCap(activeRole, 'registerPatients') && (
+          {canSee('patient_registration') && canCreatePatient && (
             <button
               type="button"
               onClick={() => onSelectModule('patient_registration')}

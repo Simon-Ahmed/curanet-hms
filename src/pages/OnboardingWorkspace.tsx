@@ -35,6 +35,13 @@ import {
 import { OnboardingApiError, submitOnboarding } from '../lib/onboarding/api';
 import { formatDateTime } from '../lib/onboarding/utils';
 import { CHAPTER_HMS_GUIDES, CURANET_BRAND } from '../lib/brand';
+import {
+  FALLBACK_MODULE_CATALOGUE,
+  fallbackPlanEntitlement,
+  loadCatalogueAndPlan,
+  type ModuleCatalogItem,
+  type ModulePlanInfo,
+} from '../lib/modules/catalogue';
 import { Button, InlineAlert, SaveIndicator } from '../components/onboarding/ui';
 import IdentityStep from '../components/onboarding/steps/IdentityStep';
 import OrganizationStep from '../components/onboarding/steps/OrganizationStep';
@@ -114,6 +121,8 @@ export default function OnboardingWorkspace() {
   const [attempted, setAttempted] = useState<Record<number, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [moduleCatalogue, setModuleCatalogue] = useState<ModuleCatalogItem[]>(FALLBACK_MODULE_CATALOGUE);
+  const [planEntitlement, setPlanEntitlement] = useState<ModulePlanInfo>(() => fallbackPlanEntitlement(hospital?.plan));
   const [submission, setSubmission] = useState<{
     version_number: number;
     status: string;
@@ -121,6 +130,19 @@ export default function OnboardingWorkspace() {
   const contentRef = useRef<HTMLDivElement>(null);
   const step = stepByIndex(currentStep);
   const StepComponent = STEP_COMPONENTS[currentStep - 1];
+
+  useEffect(() => {
+    if (!hospital?.plan) return;
+    let cancelled = false;
+    loadCatalogueAndPlan(hospital.plan).then((res) => {
+      if (cancelled) return;
+      setModuleCatalogue(res.catalogue);
+      setPlanEntitlement(res.plan);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hospital?.plan]);
 
   const validation = useMemo(
     () =>
@@ -514,6 +536,8 @@ export default function OnboardingWorkspace() {
                   patch={patch}
                   errors={errors}
                   email={email}
+                  moduleCatalogue={moduleCatalogue}
+                  planEntitlement={planEntitlement}
                 />
               )}
             </motion.div>

@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import {
+  AlertTriangle,
   Baby,
   BarChart3,
   BedDouble,
@@ -10,6 +12,7 @@ import {
   Eye,
   FlaskConical,
   HeartPulse,
+  Lock,
   Pill,
   Receipt,
   ScanLine,
@@ -29,9 +32,15 @@ import {
   LAB_SECTIONS,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
-  SERVICE_OPTIONS,
   SPECIALTIES,
 } from '../../../lib/onboarding/options';
+import {
+  FALLBACK_MODULE_CATALOGUE,
+  fallbackPlanEntitlement,
+  getDependentsEnabled,
+  getMissingDependencies,
+  type ModuleCatalogItem,
+} from '../../../lib/modules/catalogue';
 import {
   AddButton,
   ChipGroup,
@@ -85,46 +94,198 @@ const payerOptions = [
   { value: 'other', label: 'Other payer' },
 ];
 
-export default function ServicesStep({ config, patch, errors }: StepProps) {
+export default function ServicesStep({
+  config,
+  patch,
+  errors,
+  moduleCatalogue,
+  planEntitlement,
+}: StepProps) {
   const services = config.services;
   const details = services.details;
   const selected = services.selected;
-  const isSelected = (id: string) => selected.includes(id);
+  const catalogue = moduleCatalogue ?? FALLBACK_MODULE_CATALOGUE;
+  const plan = planEntitlement ?? fallbackPlanEntitlement(undefined);
+  const allowedSet = useMemo(() => new Set(plan.allowed_module_ids), [plan.allowed_module_ids]);
+  const coreIds = useMemo(() => catalogue.filter((m) => m.is_core).map((m) => m.id), [catalogue]);
+  const coreSet = useMemo(() => new Set(coreIds), [coreIds]);
 
-  const toggleService = (id: string) => {
-    patch(
-      'services.selected',
-      isSelected(id)
-        ? selected.filter((service) => service !== id)
-        : [...selected, id],
-    );
+  const isSelected = (id: string) => coreSet.has(id) || selected.includes(id);
+
+  const nonCoreSelectedCount = useMemo(
+    () => selected.filter((id) => !coreSet.has(id)).length,
+    [coreSet, selected],
+  );
+
+  const atLimit = plan.max_modules !== null && nonCoreSelectedCount >= plan.max_modules;
+
+  const groupedCatalogue = useMemo(() => {
+    const groups = new Map<string, ModuleCatalogItem[]>();
+    for (const mod of catalogue) {
+      const list = groups.get(mod.group_name) ?? [];
+      list.push(mod);
+      groups.set(mod.group_name, list);
+    }
+    return Array.from(groups.entries());
+  }, [catalogue]);
+
+  const activeDependencyWarnings = useMemo(() => {
+    const effective = new Set([...coreIds, ...selected]);
+    const list: string[] = [];
+    for (const id of selected) {
+      const missing = getMissingDependencies(id, effective, catalogue);
+      if (missing.length > 0) {
+        const modName = catalogue.find((m) => m.id === id)?.name ?? id;
+        list.push(`${modName} needs ${missing.map((m) => m.name).join(', ')}`);
+      }
+    }
+    return list;
+  }, [catalogue, coreIds, selected]);
+
+  const toggleService = (mod: ModuleCatalogItem) => {
+    if (mod.is_core) return;
+    if (mod.status === 'coming_soon') return;
+    if (!allowedSet.has(mod.id)) return;
+
+    if (selected.includes(mod.id)) {
+      const dependents = getDependentsEnabled(mod.id, selected, catalogue);
+      if (dependents.length > 0) {
+        // Still allow turning off with warning, or remove dependent notice right away
+        patch(
+          'services.selected',
+          selected.filter((service) => service !== mod.id),
+        );
+        return;
+      }
+      patch(
+        'services.selected',
+        selected.filter((service) => service !== mod.id),
+      );
+      return;
+    }
+
+    if (atLimit) return;
+    patch('services.selected', [...selected, mod.id]);
   };
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ddd5fa] bg-[#f4f1fd] px-5 py-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#582BE8]">
+            Current Subscription Plan
+          </p>
+          <p className="mt-0.5 text-base font-bold text-[#16132b]">
+            {plan.name}{' '}
+            <span className="text-xs font-medium text-[#5d5878]">
+              · {plan.price.toLocaleString()} ETB / month
+            </span>
+          </p>
+        </div>
+        <div className="rounded-xl bg-white px-4 py-2 text-right shadow-sm">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#7c7696]">
+            Optional modules used
+          </p>
+          <p className="text-sm font-bold text-[#16132b]">
+            {nonCoreSelectedCount} / {plan.max_modules === null ? 'Unlimited' : plan.max_modules}
+            <span className="ml-1.5 text-[11px] font-normal text-[#6b6485]">
+              (+ {coreIds.length} core included)
+            </span>
+          </p>
+        </div>
+      </div>
+
+      {activeDependencyWarnings.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">Module dependencies needed</p>
+            <p className="mt-0.5">{activeDependencyWarnings.join(' · ')}</p>
+          </div>
+        </div>
+      )}
+
+      {atLimit && (
+        <div className="rounded-xl border border-[#ddd5fa] bg-white px-4 py-2.5 text-xs text-[#4620c4]">
+          You have reached your {plan.name} limit of <strong>{plan.max_modules}</strong> optional module(s). Turn one off to pick another, or contact CuraNet to upgrade.
+        </div>
+      )}
+
       <SectionCard
-        title="Services delivered"
-        description={`${selected.length} selected. Every service opens a tailored module and a short set of operational questions.`}
+        title="Module Catalogue"
+        description="Core modules are always included. Modules outside your plan show Upgrade required; Coming soon modules cannot be turned on yet."
       >
-        <div className="grid gap-2 sm:grid-cols-2">
-          {SERVICE_OPTIONS.map((service) => (
-            <ChoiceCard
-              key={service.id}
-              selected={isSelected(service.id)}
-              onClick={() => toggleService(service.id)}
-              title={service.name}
-              description={service.description}
-              icon={serviceIcons[service.id]}
-              meta={
-                <span className="rounded-full bg-midnight/[0.055] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-charcoal/45">
-                  {service.category}
-                </span>
-              }
-            />
+        <div className="space-y-6">
+          {groupedCatalogue.map(([groupName, groupMods]) => (
+            <div key={groupName}>
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7c7696]">
+                {groupName}
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {groupMods.map((mod) => {
+                  const checked = isSelected(mod.id);
+                  const comingSoon = mod.status === 'coming_soon';
+                  const planLocked = !mod.is_core && !comingSoon && !allowedSet.has(mod.id);
+                  const limitLocked = !mod.is_core && !comingSoon && !planLocked && !checked && atLimit;
+                  const disabled = mod.is_core || comingSoon || planLocked || limitLocked;
+                  const missingDeps =
+                    checked && !mod.is_core
+                      ? getMissingDependencies(mod.id, [...coreIds, ...selected], catalogue)
+                      : [];
+
+                  return (
+                    <ChoiceCard
+                      key={mod.id}
+                      selected={checked}
+                      disabled={comingSoon || planLocked || limitLocked}
+                      onClick={() => toggleService(mod)}
+                      title={mod.name}
+                      description={
+                        missingDeps.length > 0
+                          ? `Requires: ${missingDeps.map((d) => d.name).join(', ')}`
+                          : mod.dependencies.length > 0
+                            ? `${mod.description} (Needs ${mod.dependencies.join(', ')})`
+                            : mod.description
+                      }
+                      icon={
+                        planLocked || comingSoon ? (
+                          <Lock className="h-4 w-4" />
+                        ) : (
+                          serviceIcons[mod.id] ?? <ClipboardList className="h-4 w-4" />
+                        )
+                      }
+                      meta={
+                        mod.is_core ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-emerald-700">
+                            Core · Always on
+                          </span>
+                        ) : comingSoon ? (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-slate-600">
+                            Coming soon
+                          </span>
+                        ) : planLocked ? (
+                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-amber-700">
+                            Upgrade required
+                          </span>
+                        ) : disabled ? (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-slate-600">
+                            Limit reached
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#f4f1fd] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#4620c4]">
+                            Included
+                          </span>
+                        )
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </div>
           ))}
         </div>
         {errors['services.selected'] && (
-          <p className="mt-2 text-xs text-[#a74b42]">{errors['services.selected']}</p>
+          <p className="mt-3 text-xs text-red-600">{errors['services.selected']}</p>
         )}
       </SectionCard>
 
