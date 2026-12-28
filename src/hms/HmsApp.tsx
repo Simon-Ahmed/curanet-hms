@@ -1,0 +1,471 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  BarChart3,
+  Baby,
+  Bell,
+  Boxes,
+  CalendarDays,
+  CreditCard,
+  Eye,
+  FlaskConical,
+  GitBranch,
+  HeartPulse,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Pill,
+  Scan,
+  Scissors,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Smartphone,
+  Smile,
+  Stethoscope,
+  UserPlus,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../App';
+import { supabase } from '../lib/supabase';
+import { CURANET_BRAND } from '../lib/brand';
+import type {
+  OnboardingConfiguration,
+  OnboardingHospital,
+  OnboardingVersion,
+} from '../lib/onboarding/types';
+import {
+  getVisibleModules,
+  isModuleEnabledByHospital,
+  roleCanAccessModule,
+} from './configEngine';
+import { loadHmsStore, saveHmsStore, type HmsStoreData } from './hmsStore';
+import {
+  AppointmentsQueuePage,
+  ApprovalsPage,
+  BillingPage,
+  DashboardPage,
+  GenericClinicalModulePage,
+  HospitalSettingsPage,
+  ImagingPage,
+  InpatientPage,
+  InventoryPage,
+  LaboratoryPage,
+  MissingConfigBanner,
+  NoAccessView,
+  PatientsPage,
+  PharmacyPage,
+  ReportsPage,
+  StaffRolesPage,
+} from './HmsPages';
+
+const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  overview: LayoutDashboard,
+  patient_registration: UserPlus,
+  appointments: CalendarDays,
+  outpatient: Stethoscope,
+  inpatient: HeartPulse,
+  emergency: Activity,
+  surgery: Scissors,
+  maternity: Baby,
+  telehealth: Video,
+  laboratory: FlaskConical,
+  imaging: Scan,
+  dental: Smile,
+  ophthalmology: Eye,
+  dialysis: Activity,
+  pharmacy: Pill,
+  inventory: Boxes,
+  procurement: ShoppingCart,
+  billing: CreditCard,
+  insurance: ShieldCheck,
+  reports: BarChart3,
+  notifications: Bell,
+  patient_app: Smartphone,
+  workflows: GitBranch,
+  staff_roles: Users,
+  settings: Settings,
+};
+
+function roleStorageKey(hospitalId: string) {
+  return `curanet:hms:active-role:${hospitalId}`;
+}
+
+export default function HmsApp() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [hospital, setHospital] = useState<OnboardingHospital | null>(null);
+  const [version, setVersion] = useState<OnboardingVersion | null>(null);
+  const [activeBranchId, setActiveBranchId] = useState('all');
+  const [activeRoleId, setActiveRoleId] = useState<string>('');
+  const [store, setStore] = useState<HmsStoreData | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Extract moduleId reliably from /hms or /hms/<moduleId> without remounting
+  const activeModuleId = useMemo(() => {
+    const cleaned = location.pathname.replace(/^\/hms\/?/, '').split('/')[0];
+    return cleaned || 'overview';
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    (async () => {
+      const { data: memberships, error: memErr } = await supabase
+        .from('institution_memberships')
+        .select('hospital_id, role, status, created_at')
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .order('created_at', { ascending: false });
+
+      if (cancelled) return;
+      if (memErr) {
+        setError(memErr.message);
+        setLoading(false);
+        return;
+      }
+      if (!memberships || memberships.length === 0) {
+        setError('No active hospital membership was found for this account.');
+        setLoading(false);
+        return;
+      }
+
+      const ids = memberships.map((m) => m.hospital_id);
+      const { data: hospRows, error: hospErr } = await supabase
+        .from('hospitals')
+        .select('*')
+        .in('id', ids);
+
+      if (cancelled) return;
+      if (hospErr || !hospRows || hospRows.length === 0) {
+        setError(hospErr?.message ?? 'Your hospital record could not be loaded.');
+        setLoading(false);
+        return;
+      }
+
+      const list = hospRows as OnboardingHospital[];
+      const hosp =
+        list.find((h) => h.onboarding_status === 'active' && Boolean(h.configuration_version_id)) ??
+        list[0];
+
+      if (hosp.onboarding_status !== 'active' || !hosp.configuration_version_id) {
+        navigate(`/onboarding/${hosp.id}`, { replace: true });
+        return;
+      }
+
+      const { data: verRow, error: verErr } = await supabase
+        .from('onboarding_configuration_versions')
+        .select('*')
+        .eq('id', hosp.configuration_version_id)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (verErr || !verRow) {
+        setError(verErr?.message ?? 'Your hospital workspace could not be loaded.');
+        setLoading(false);
+        return;
+      }
+
+      const ver = verRow as OnboardingVersion;
+      const roles = ver.configuration?.roles?.templates ?? [];
+      let savedRole = '';
+      try {
+        savedRole = window.sessionStorage.getItem(roleStorageKey(hosp.id)) ?? '';
+      } catch {
+        savedRole = '';
+      }
+      const validSaved = roles.find((r) => r.id === savedRole)?.id;
+      const initialRole =
+        validSaved ??
+        roles.find((r) => r.id === 'hospital_admin')?.id ??
+        roles[0]?.id ??
+        'hospital_admin';
+
+      setHospital(hosp);
+      setVersion(ver);
+      setActiveRoleId(initialRole);
+      setStore(loadHmsStore(hosp.id, ver.configuration));
+      setLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate, user]);
+
+  const config: OnboardingConfiguration | null = version?.configuration ?? null;
+  const roles = config?.roles?.templates ?? [];
+  const activeRole = useMemo(
+    () => roles.find((r) => r.id === activeRoleId) ?? roles[0] ?? null,
+    [activeRoleId, roles],
+  );
+  const visibleModules = useMemo(
+    () => (config ? getVisibleModules(config, activeRole) : []),
+    [activeRole, config],
+  );
+
+  const handleRoleChange = (nextRoleId: string) => {
+    setActiveRoleId(nextRoleId);
+    if (hospital) {
+      try {
+        window.sessionStorage.setItem(roleStorageKey(hospital.id), nextRoleId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (config) {
+      const nextRole = roles.find((r) => r.id === nextRoleId) ?? null;
+      if (!roleCanAccessModule(activeModuleId, nextRole, config)) {
+        navigate('/hms', { replace: true });
+      }
+    }
+  };
+
+  const updateStore = (updater: (prev: HmsStoreData) => HmsStoreData) => {
+    if (!hospital) return;
+    setStore((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      saveHmsStore(hospital.id, next);
+      return next;
+    });
+  };
+
+  const selectModule = (id: string) => {
+    setMobileOpen(false);
+    navigate(id === 'overview' ? '/hms' : `/hms/${id}`);
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f7f6fb]">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#582BE8] border-t-transparent" />
+        <p className="text-xs font-medium text-[#6b6485]">Loading hospital workspace…</p>
+      </div>
+    );
+  }
+
+  if (error || !hospital || !version || !config || !store) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f7f6fb] p-6">
+        <div className="space-y-4">
+          <MissingConfigBanner message={error ?? 'Workspace unavailable.'} />
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => void logout().then(() => navigate('/login'))}
+              className="rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const enabledByHospital = isModuleEnabledByHospital(activeModuleId, config);
+  const allowedByRole = roleCanAccessModule(activeModuleId, activeRole, config);
+  const branches = config.organization?.branches ?? [];
+  const hospitalName = config.identity?.officialName || hospital.hospital_name;
+
+  const grouped = visibleModules.reduce<Record<string, typeof visibleModules>>((acc, mod) => {
+    if (!acc[mod.group]) acc[mod.group] = [];
+    acc[mod.group].push(mod);
+    return acc;
+  }, {});
+
+  const pageProps = {
+    hospital,
+    config,
+    activeBranchId,
+    activeRole,
+    store,
+    updateStore,
+    onSelectModule: selectModule,
+  };
+
+  const renderMain = () => {
+    if (!enabledByHospital) return <NoAccessView moduleId={activeModuleId} reason="disabled" />;
+    if (!allowedByRole) return <NoAccessView moduleId={activeModuleId} reason="role" />;
+    switch (activeModuleId) {
+      case 'overview':
+        return <DashboardPage {...pageProps} />;
+      case 'patient_registration':
+        return <PatientsPage {...pageProps} />;
+      case 'appointments':
+        return <AppointmentsQueuePage {...pageProps} />;
+      case 'laboratory':
+        return <LaboratoryPage {...pageProps} />;
+      case 'imaging':
+        return <ImagingPage {...pageProps} />;
+      case 'pharmacy':
+        return <PharmacyPage {...pageProps} />;
+      case 'inpatient':
+        return <InpatientPage {...pageProps} />;
+      case 'billing':
+        return <BillingPage {...pageProps} />;
+      case 'inventory':
+        return <InventoryPage {...pageProps} />;
+      case 'workflows':
+        return <ApprovalsPage {...pageProps} />;
+      case 'reports':
+        return <ReportsPage {...pageProps} />;
+      case 'staff_roles':
+        return <StaffRolesPage {...pageProps} />;
+      case 'settings':
+        return <HospitalSettingsPage {...pageProps} />;
+      default:
+        return <GenericClinicalModulePage {...pageProps} moduleId={activeModuleId} />;
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-gradient-to-b from-[#19113d] via-[#140e31] to-[#100b26] text-white">
+      <div className="flex items-center justify-between gap-2 px-4 pt-5 pb-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img
+            src={CURANET_BRAND.logoMark}
+            alt="CuraNet"
+            className="h-9 w-9 rounded-xl bg-white object-contain p-1 shadow-sm"
+          />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold leading-tight text-white">
+              {hospitalName}
+            </p>
+            <p className="text-[10px] font-medium text-[#c4b5fd]">
+              {activeRole?.name ?? 'Staff'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="rounded-lg p-1 text-white/70 hover:bg-white/10 lg:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+        {Object.entries(grouped).map(([group, mods]) => (
+          <div key={group}>
+            <p className="px-2.5 pb-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-white/40">
+              {group}
+            </p>
+            <div className="space-y-0.5">
+              {mods.map((mod) => {
+                const Icon = MODULE_ICONS[mod.id] ?? LayoutDashboard;
+                const active = activeModuleId === mod.id;
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    onClick={() => selectModule(mod.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition ${
+                      active
+                        ? 'bg-[#582BE8] text-white shadow-sm'
+                        : 'text-white/72 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{mod.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-white/10 px-4 py-4">
+        <p className="truncate text-[11px] font-medium text-white/60">{user?.email}</p>
+        <button
+          type="button"
+          onClick={() => void logout().then(() => navigate('/login'))}
+          className="mt-2.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+        >
+          <LogOut className="h-3.5 w-3.5" /> Sign out
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#f7f6fb]">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-[264px] lg:block">
+        {sidebarContent}
+      </aside>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <div className="w-[264px] shadow-2xl">{sidebarContent}</div>
+          <div className="flex-1 bg-black/50" onClick={() => setMobileOpen(false)} />
+        </div>
+      )}
+
+      <div className="flex min-h-screen flex-1 flex-col lg:ml-[264px]">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[#ebe7f5] bg-white/95 px-5 py-3 backdrop-blur-md lg:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-lg border border-[#e5e0f4] p-2 text-[#16132b] lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div>
+              <p className="text-[11px] font-medium text-[#7c7696]">{hospitalName}</p>
+              <p className="text-sm font-semibold text-[#16132b]">
+                {activeRole?.name ?? 'Hospital Workspace'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {branches.length > 0 && (
+              <select
+                value={activeBranchId}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                aria-label="Active branch"
+                className="rounded-xl border border-[#e0dbf0] bg-[#faf9fd] px-3 py-1.5 text-xs font-medium text-[#16132b] outline-none focus:border-[#582BE8]"
+              >
+                <option value="all">All branches ({branches.length})</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            )}
+
+            {roles.length > 0 && (
+              <select
+                value={activeRoleId}
+                onChange={(e) => handleRoleChange(e.target.value)}
+                aria-label="Switch role view"
+                className="rounded-xl border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1.5 text-xs font-semibold text-[#4620c4] outline-none focus:border-[#582BE8]"
+              >
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>Role: {r.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        </header>
+
+        <main className="w-full flex-1 p-5 sm:p-8 lg:px-10">
+          {renderMain()}
+        </main>
+      </div>
+    </div>
+  );
+}

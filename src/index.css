@@ -1,0 +1,53 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  /* CuraNet Brand Purple */
+  --color-curanet-50: #f5f2ff;
+  --color-curanet-100: #ece6ff;
+  --color-curanet-200: #dbd0ff;
+  --color-curanet-300: #c0abff;
+  --color-curanet-400: #9f7eff;
+  --color-curanet-500: #7648f5;
+  --color-curanet-600: #582be8;
+  --color-curanet-700: #4620c4;
+  --color-curanet-800: #381b9e;
+  --color-curanet-900: #231166;
+
+  /* Compatibility tokens mapped to CuraNet Purple palette for the wizard */
+  --color-midnight: #161036;
+  --color-ocean: #221754;
+  --color-teal: #582be8;
+  --color-teal-bright: #c4b5fd;
+  --color-sage: #d7cff8;
+  --color-ivory: #f8f7fc;
+  --color-charcoal: #1e1b33;
+  --color-gold: #c9a86a;
+  --color-mist: #e5e0f4;
+
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f8f7fc;
+  --color-border: #e5e0f4;
+  --color-text-primary: #16132b;
+  --color-text-secondary: #5d5878;
+  --color-text-muted: #8c86a8;
+
+  --font-editorial: 'Playfair Display', Georgia, serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+::selection {
+  background: #dbd0ff;
+  color: #161036;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #f8f7fc;
+  color: #16132b;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
