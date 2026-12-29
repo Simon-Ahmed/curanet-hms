@@ -11,6 +11,8 @@ export function IdCardPreview({
   hospitalPhone,
   hospitalAddress,
   roleName,
+  logoUrl,
+  brandColor,
   onAction,
   busy = false,
 }: {
@@ -20,6 +22,8 @@ export function IdCardPreview({
   hospitalPhone: string;
   hospitalAddress: string;
   roleName: string;
+  logoUrl?: string;
+  brandColor?: string;
   onAction?: (action: 'print' | 'mark_lost' | 'reissue' | 'revoke', reason?: string) => void;
   busy?: boolean;
 }) {
@@ -60,9 +64,12 @@ export function IdCardPreview({
       <div className="flex flex-wrap justify-center gap-6 print:gap-4">
         {/* FRONT — NEVER prints National ID, phone, or home address */}
         <div className="relative h-[214px] w-[340px] overflow-hidden rounded-2xl border border-[#ddd5fa] bg-white shadow-lg print:shadow-none">
-          <div className="flex items-center justify-between bg-gradient-to-r from-[#582BE8] to-[#341891] px-4 py-2.5 text-white">
+          <div
+            className="flex items-center justify-between px-4 py-2.5 text-white"
+            style={{ background: `linear-gradient(90deg, ${brandColor || '#582BE8'}, #1e1448)` }}
+          >
             <div className="flex items-center gap-2">
-              <img src={CURANET_BRAND.logoMark} alt="Hospital" className="h-7 w-7 rounded-lg bg-white object-contain p-0.5" />
+              <img src={logoUrl || CURANET_BRAND.logoMark} alt={hospitalName} className="h-7 w-7 rounded-lg bg-white object-contain p-0.5" />
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-bold leading-tight">{hospitalName}</p>
                 <p className="text-[8px] uppercase tracking-[0.14em] text-white/75">Official Staff ID</p>

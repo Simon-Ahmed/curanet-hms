@@ -24,13 +24,19 @@ export default function StaffVerifyPage() {
     })();
   }, [qrToken]);
 
+  const brandColor = data?.hospital_brand_color || '#582BE8';
+  const brandLogo = data?.hospital_logo_url || CURANET_BRAND.logoMark;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#19113d] via-[#2b1a6e] to-[#582BE8] p-4">
+    <div
+      className="flex min-h-screen items-center justify-center p-4"
+      style={{ background: `linear-gradient(135deg, #19113d, #2b1a6e, ${brandColor})` }}
+    >
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center gap-3 bg-[#16132b] px-6 py-4 text-white">
-          <img src={CURANET_BRAND.logoMark} alt="CuraNet" className="h-9 w-9 rounded-xl bg-white object-contain p-1" />
+          <img src={brandLogo} alt={data?.hospital_name || 'CuraNet'} className="h-9 w-9 rounded-xl bg-white object-contain p-1" />
           <div>
-            <p className="text-sm font-bold">CuraNet Staff ID Verification</p>
+            <p className="text-sm font-bold">{data?.hospital_name || 'CuraNet'} Staff ID Verification</p>
             <p className="text-[11px] text-white/70">Public check · Read-only</p>
           </div>
         </div>

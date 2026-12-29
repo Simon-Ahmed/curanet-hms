@@ -388,6 +388,8 @@ export async function verifyPublicStaffCard(qrToken: string) {
     valid: boolean;
     reason?: string | null;
     hospital_name?: string;
+    hospital_logo_url?: string;
+    hospital_brand_color?: string;
     full_name?: string;
     full_name_amharic?: string | null;
     job_title?: string | null;

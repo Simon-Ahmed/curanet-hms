@@ -47,6 +47,8 @@ export default function UsersModulePage({
   catalogue,
   effectivePermissions,
   currentUserId,
+  liveLogoUrl,
+  liveBrandColor,
 }: HmsPageProps) {
   const roles = config.roles?.templates ?? [];
   const depts = config.organization?.departments ?? [];
@@ -177,6 +179,8 @@ export default function UsersModulePage({
         hospitalName={hospitalName}
         hospitalPhone={hospitalPhone}
         hospitalAddress={hospitalAddress}
+        liveLogoUrl={liveLogoUrl}
+        liveBrandColor={liveBrandColor}
         directoryId={profileId}
         config={config}
         catalogue={cat}

@@ -57,6 +57,8 @@ export interface HmsPageProps {
   catalogue?: ModuleCatalogItem[];
   currentUserId?: string;
   currentUserName?: string;
+  liveLogoUrl?: string;
+  liveBrandColor?: string;
 }
 
 function Card({

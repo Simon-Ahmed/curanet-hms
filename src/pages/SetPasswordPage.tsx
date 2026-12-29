@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CURANET_BRAND } from '../lib/brand';
 import { useAuth } from '../App';
+import { fetchPublicHospitalBranding } from '../settings/settingsApi';
 
 export default function SetPasswordPage({ onCompleted }: { onCompleted: () => void }) {
   const { user, logout } = useAuth();
@@ -11,6 +12,11 @@ export default function SetPasswordPage({ onCompleted }: { onCompleted: () => vo
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [liveBrand, setLiveBrand] = useState<{ hospital_name: string; logo_url: string; brand_color: string } | null>(null);
+
+  useEffect(() => {
+    void fetchPublicHospitalBranding().then((b) => { if (b) setLiveBrand(b); });
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,16 +74,16 @@ export default function SetPasswordPage({ onCompleted }: { onCompleted: () => vo
         <div className="flex flex-col justify-between lg:min-h-[460px] lg:max-w-lg">
           <div className="flex items-center gap-4">
             <img
-              src={CURANET_BRAND.logoMark}
-              alt="CuraNet"
+              src={liveBrand?.logo_url || CURANET_BRAND.logoMark}
+              alt={liveBrand?.hospital_name || 'CuraNet'}
               className="h-14 w-14 rounded-2xl bg-white object-contain p-2 shadow-xl"
             />
             <div>
               <p className="text-2xl font-bold tracking-tight text-white">
-                Cura<span className="text-[#c4b5fd]">Net</span>
+                {liveBrand?.hospital_name || <>Cura<span className="text-[#c4b5fd]">Net</span></>}
               </p>
               <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-white/70">
-                Hospital Portal
+                {liveBrand?.hospital_name ? 'Powered by CuraNet' : 'Hospital Portal'}
               </p>
             </div>
           </div>

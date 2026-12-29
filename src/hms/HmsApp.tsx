@@ -138,7 +138,14 @@ export default function HmsApp() {
   const [activeBranchId, setActiveBranchId] = useState('all');
   const [store, setStore] = useState<HmsStoreData | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [liveSettings, setLiveSettings] = useState<{ hospital_name: string; logo_url: string; brand_color: string } | null>(null);
+  const [liveSettings, setLiveSettings] = useState<{
+    hospital_name: string;
+    logo_url: string;
+    brand_color: string;
+    payment_methods?: Array<{ id: string; label: string; enabled: boolean }>;
+  } | null>(null);
+  const [liveBranches, setLiveBranches] = useState<Array<{ code: string; name: string; is_main: boolean; is_active: boolean; address?: string; phone?: string }>>([]);
+  const [liveDepartments, setLiveDepartments] = useState<Array<{ name: string; branch_code: string; head_name?: string | null; is_active: boolean }>>([]);
   const [granularData, setGranularData] = useState<{
     roles: RoleRecord[];
     permissions: PermissionRecord[];
@@ -204,7 +211,7 @@ export default function HmsApp() {
       }
 
       const matchedMem = memberships.find((m) => m.hospital_id === hosp.id) ?? memberships[0];
-      const [verRes, entitlement, liveGranular, settingsRes] = await Promise.all([
+      const [verRes, entitlement, liveGranular, settingsRes, brRes, depRes] = await Promise.all([
         supabase
           .from('onboarding_configuration_versions')
           .select('*')
@@ -214,9 +221,20 @@ export default function HmsApp() {
         loadMyGranularPermissions(hosp.id, userId),
         supabase
           .from('hospital_settings')
-          .select('hospital_name, logo_url, brand_color')
+          .select('hospital_name, logo_url, brand_color, payment_methods')
           .eq('hospital_id', hosp.id)
           .maybeSingle(),
+        supabase
+          .from('hospital_branches')
+          .select('code, name, is_main, is_active, address, phone')
+          .eq('hospital_id', hosp.id)
+          .order('is_main', { ascending: false })
+          .order('name'),
+        supabase
+          .from('hospital_departments')
+          .select('name, branch_code, head_name, is_active')
+          .eq('hospital_id', hosp.id)
+          .order('name'),
       ]);
 
       if (cancelled) return;
@@ -239,7 +257,18 @@ export default function HmsApp() {
       setAssignedRoleId(realRoleId);
       setGranularData(liveGranular);
       if (settingsRes.data) {
-        setLiveSettings(settingsRes.data as { hospital_name: string; logo_url: string; brand_color: string });
+        setLiveSettings(settingsRes.data as {
+          hospital_name: string;
+          logo_url: string;
+          brand_color: string;
+          payment_methods?: Array<{ id: string; label: string; enabled: boolean }>;
+        });
+      }
+      if (!brRes.error && Array.isArray(brRes.data)) {
+        setLiveBranches(brRes.data as typeof liveBranches);
+      }
+      if (!depRes.error && Array.isArray(depRes.data)) {
+        setLiveDepartments(depRes.data as typeof liveDepartments);
       }
       if (matchedMem.branch_id) setActiveBranchId(matchedMem.branch_id);
       setStore(loadHmsStore(hosp.id, ver.configuration));
@@ -253,18 +282,39 @@ export default function HmsApp() {
     };
   }, [navigate, userId]);
 
-  // Real-time role, permission & hospital settings updates so changes apply immediately to logged-in users!
+  // Real-time role, permission & ALL hospital settings updates so every open screen updates instantly!
   const hospitalId = hospital?.id ?? null;
   const reloadBranding = () => {
     if (!hospitalId) return;
-    void supabase
-      .from('hospital_settings')
-      .select('hospital_name, logo_url, brand_color')
-      .eq('hospital_id', hospitalId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) setLiveSettings(data as { hospital_name: string; logo_url: string; brand_color: string });
-      });
+    void Promise.all([
+      supabase
+        .from('hospital_settings')
+        .select('hospital_name, logo_url, brand_color, payment_methods')
+        .eq('hospital_id', hospitalId)
+        .maybeSingle(),
+      supabase
+        .from('hospital_branches')
+        .select('code, name, is_main, is_active, address, phone')
+        .eq('hospital_id', hospitalId)
+        .order('is_main', { ascending: false })
+        .order('name'),
+      supabase
+        .from('hospital_departments')
+        .select('name, branch_code, head_name, is_active')
+        .eq('hospital_id', hospitalId)
+        .order('name'),
+    ]).then(([sRes, bRes, dRes]) => {
+      if (sRes.data) {
+        setLiveSettings(sRes.data as {
+          hospital_name: string;
+          logo_url: string;
+          brand_color: string;
+          payment_methods?: Array<{ id: string; label: string; enabled: boolean }>;
+        });
+      }
+      if (!bRes.error && Array.isArray(bRes.data)) setLiveBranches(bRes.data as typeof liveBranches);
+      if (!dRes.error && Array.isArray(dRes.data)) setLiveDepartments(dRes.data as typeof liveDepartments);
+    });
   };
   useEffect(() => {
     if (!hospitalId || !userId) return;
@@ -290,6 +340,16 @@ export default function HmsApp() {
         { event: '*', schema: 'public', table: 'hospital_settings', filter: `hospital_id=eq.${hospitalId}` },
         () => { reloadBranding(); },
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospital_branches', filter: `hospital_id=eq.${hospitalId}` },
+        () => { reloadBranding(); },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospital_departments', filter: `hospital_id=eq.${hospitalId}` },
+        () => { reloadBranding(); },
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
@@ -303,6 +363,37 @@ export default function HmsApp() {
     const timer = setInterval(() => setNowTick(Date.now()), 30000);
     return () => clearInterval(timer);
   }, [granularData]);
+
+  // Propagate live hospital name to browser tab & live hospital colour to primary controls globally
+  // (Status #15803D, warning #C2410C, danger #DC2626, and disabled #64748B stay 100% untouched!)
+  useEffect(() => {
+    const titleName = liveSettings?.hospital_name || version?.configuration?.identity?.officialName || hospital?.hospital_name;
+    if (titleName) {
+      document.title = `${titleName} — Hospital Portal`;
+    }
+    const color = (liveSettings?.brand_color || '#582BE8').toUpperCase();
+    document.documentElement.style.setProperty('--curanet-brand', color);
+    let styleEl = document.getElementById('curanet-brand-override') as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'curanet-brand-override';
+      document.head.appendChild(styleEl);
+    }
+    if (color !== '#582BE8') {
+      styleEl.textContent = `
+        .bg-\\[\\#582BE8\\] { background-color: ${color} !important; }
+        .text-\\[\\#582BE8\\] { color: ${color} !important; }
+        .border-\\[\\#582BE8\\] { border-color: ${color} !important; }
+        .accent-\\[\\#582BE8\\] { accent-color: ${color} !important; }
+        .focus\\:border-\\[\\#582BE8\\]:focus { border-color: ${color} !important; }
+      `;
+    } else {
+      styleEl.textContent = '';
+    }
+    return () => {
+      // keep active while logged in; reset on unmount
+    };
+  }, [liveSettings?.hospital_name, liveSettings?.brand_color, version?.configuration?.identity?.officialName, hospital?.hospital_name]);
 
   const config: OnboardingConfiguration | null = version?.configuration ?? null;
   const roles = config?.roles?.templates ?? [];
@@ -432,10 +523,63 @@ export default function HmsApp() {
   const modulePerms = effectivePermissions[activeModuleId];
   const allowedByRole = Boolean(modulePerms?.view);
 
-  const branches = config.organization?.branches ?? [];
   const hospitalName = liveSettings?.hospital_name || config.identity?.officialName || hospital.hospital_name;
   const brandLogo = liveSettings?.logo_url || CURANET_BRAND.logoMark;
   const brandColor = liveSettings?.brand_color || '#582BE8';
+
+  const activeLiveBranches = liveBranches
+    .filter((b) => b.is_active)
+    .map((b) => ({
+      id: b.code,
+      code: b.code,
+      name: b.name,
+      city: config.identity?.city || hospital.city || '',
+      region: config.identity?.region || hospital.region || '',
+      address: b.address || '',
+      phone: b.phone || '',
+      email: config.identity?.mainEmail || hospital.hospital_email || '',
+      isPrimary: b.is_main,
+    }));
+  const branches = activeLiveBranches.length > 0 ? activeLiveBranches : (config.organization?.branches ?? []);
+
+  const activeLiveDepts = liveDepartments
+    .filter((d) => d.is_active)
+    .map((d) => ({
+      id: d.name,
+      name: d.name,
+      type: 'clinical',
+      parentId: '',
+      branchIds: [d.branch_code],
+    }));
+  const departments = activeLiveDepts.length > 0 ? activeLiveDepts : (config.organization?.departments ?? []);
+
+  const enabledPayIds =
+    liveSettings?.payment_methods && Array.isArray(liveSettings.payment_methods)
+      ? liveSettings.payment_methods.filter((m) => m.enabled).map((m) => m.id)
+      : (config.finance?.paymentMethods ?? ['cash']);
+
+  const effectiveHospital: OnboardingHospital = {
+    ...hospital,
+    hospital_name: hospitalName,
+    public_name: hospitalName,
+  };
+
+  const effectiveConfig: OnboardingConfiguration = {
+    ...config,
+    identity: {
+      ...config.identity,
+      officialName: hospitalName,
+    },
+    organization: {
+      ...config.organization,
+      branches,
+      departments,
+    },
+    finance: {
+      ...config.finance,
+      paymentMethods: enabledPayIds,
+    },
+  };
 
   const grouped = visibleModules.reduce<Record<string, ModuleCatalogItem[]>>((acc, mod) => {
     if (!acc[mod.group_name]) acc[mod.group_name] = [];
@@ -444,8 +588,8 @@ export default function HmsApp() {
   }, {});
 
   const pageProps = {
-    hospital,
-    config,
+    hospital: effectiveHospital,
+    config: effectiveConfig,
     activeBranchId,
     activeRole,
     store,
@@ -459,6 +603,8 @@ export default function HmsApp() {
       (user?.user_metadata as { full_name?: string } | undefined)?.full_name ||
       user?.email ||
       activeRole.name,
+    liveLogoUrl: brandLogo,
+    liveBrandColor: brandColor,
   };
 
   const patientRouteMatch = location.pathname.match(/^\/hms\/patient\/([^/]+)/);
@@ -477,8 +623,8 @@ export default function HmsApp() {
   };
 
   const nurseLocations: Array<{ type: 'ward' | 'clinic'; name: string }> = [
-    ...(config.services?.details?.inpatient?.wards ?? []).map((w) => ({ type: 'ward' as const, name: w.name })),
-    ...(config.organization?.departments ?? []).map((d) => ({ type: 'clinic' as const, name: d.name })),
+    ...(effectiveConfig.services?.details?.inpatient?.wards ?? []).map((w) => ({ type: 'ward' as const, name: w.name })),
+    ...departments.map((d) => ({ type: 'clinic' as const, name: d.name })),
   ];
   if (nurseLocations.length === 0) {
     nurseLocations.push({ type: 'ward', name: 'Medical Ward A' }, { type: 'clinic', name: 'Outpatient Clinic' });

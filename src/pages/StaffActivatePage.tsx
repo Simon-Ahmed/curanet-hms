@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CURANET_BRAND } from '../lib/brand';
+import { fetchPublicHospitalBranding } from '../settings/settingsApi';
 
 interface PreviewInfo {
   hospitalName: string;
@@ -25,8 +26,10 @@ export default function StaffActivatePage() {
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [liveBrand, setLiveBrand] = useState<{ hospital_name: string; logo_url: string; brand_color: string } | null>(null);
 
   useEffect(() => {
+    void fetchPublicHospitalBranding().then((b) => { if (b) setLiveBrand(b); });
     const hash = window.location.hash.replace(/^#/, '');
     const t =
       new URLSearchParams(hash).get('token') ??
@@ -131,16 +134,16 @@ export default function StaffActivatePage() {
         <div className="flex flex-col justify-between lg:min-h-[460px] lg:max-w-lg">
           <div className="flex items-center gap-4">
             <img
-              src={CURANET_BRAND.logoMark}
-              alt="CuraNet"
+              src={liveBrand?.logo_url || CURANET_BRAND.logoMark}
+              alt={preview?.hospitalName || liveBrand?.hospital_name || 'CuraNet'}
               className="h-14 w-14 rounded-2xl bg-white object-contain p-2 shadow-xl"
             />
             <div>
               <p className="text-2xl font-bold tracking-tight text-white">
-                Cura<span className="text-[#c4b5fd]">Net</span>
+                {preview?.hospitalName || liveBrand?.hospital_name || <>Cura<span className="text-[#c4b5fd]">Net</span></>}
               </p>
               <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-white/70">
-                Hospital Portal
+                {preview?.hospitalName || liveBrand?.hospital_name ? 'Powered by CuraNet' : 'Hospital Portal'}
               </p>
             </div>
           </div>

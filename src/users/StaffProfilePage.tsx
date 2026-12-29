@@ -43,6 +43,8 @@ export default function StaffProfilePage({
   hospitalName,
   hospitalPhone,
   hospitalAddress,
+  liveLogoUrl,
+  liveBrandColor,
   directoryId,
   config,
   catalogue,
@@ -54,6 +56,8 @@ export default function StaffProfilePage({
   hospitalName: string;
   hospitalPhone: string;
   hospitalAddress: string;
+  liveLogoUrl?: string;
+  liveBrandColor?: string;
   directoryId: string;
   config: OnboardingConfiguration;
   catalogue: ModuleCatalogItem[];
@@ -360,6 +364,8 @@ export default function StaffProfilePage({
                 hospitalPhone={hospitalPhone}
                 hospitalAddress={hospitalAddress}
                 roleName={roleName}
+                logoUrl={liveLogoUrl}
+                brandColor={liveBrandColor}
                 busy={busy}
                 onAction={canManage ? async (cardAct, reason) => {
                   setBusy(true);
