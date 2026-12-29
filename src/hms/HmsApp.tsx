@@ -132,8 +132,10 @@ export default function HmsApp() {
     return cleaned || 'overview';
   }, [location.pathname]);
 
+  const userId = user?.id ?? null;
+
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -142,7 +144,7 @@ export default function HmsApp() {
       const { data: memberships, error: memErr } = await supabase
         .from('institution_memberships')
         .select('hospital_id, role, hospital_role_id, branch_id, department_id, status, created_at')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .eq('status', 'active')
         .order('created_at', { ascending: false });
 
@@ -217,7 +219,7 @@ export default function HmsApp() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, user]);
+  }, [navigate, userId]);
 
   const config: OnboardingConfiguration | null = version?.configuration ?? null;
   const roles = config?.roles?.templates ?? [];

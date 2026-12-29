@@ -77,7 +77,7 @@ export default function StaffProfilePage({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getStaffProfile(hospitalId, directoryId);
+      const res = await getStaffProfile(hospitalId, directoryId, { canSeeSensitive: canManage });
       setStaff(res.staff);
       setHistory(res.history);
       setDocs(res.documents);
@@ -89,7 +89,7 @@ export default function StaffProfilePage({
     } finally {
       setLoading(false);
     }
-  }, [hospitalId, directoryId]);
+  }, [hospitalId, directoryId, canManage]);
 
   useEffect(() => { void load(); }, [load]);
 

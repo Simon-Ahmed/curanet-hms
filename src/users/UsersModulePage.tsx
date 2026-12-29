@@ -45,6 +45,7 @@ export default function UsersModulePage({
   activeRole,
   catalogue,
   effectivePermissions,
+  currentUserId,
 }: HmsPageProps) {
   const roles = config.roles?.templates ?? [];
   const depts = config.organization?.departments ?? [];
@@ -94,20 +95,24 @@ export default function UsersModulePage({
     setLoading(true);
     setLoadErr(null);
     try {
-      const res = await listStaff(hospital.id);
+      const res = await listStaff(hospital.id, {
+        canSeeSensitive: canManage,
+        userId: currentUserId,
+        hospitalPlan: hospital.plan,
+      });
       setStaff(res.staff ?? []);
       setQuota(res.quota ?? null);
       setAlerts(res.alerts ?? { expiringLicences: 0, endingContracts: 0, pendingInvites: 0 });
     } catch (e) {
       setLoadErr(
         e instanceof Error
-          ? `${e.message}. Run migration 20261229170000_users_module_v2.sql and redeploy staff-admin.`
+          ? e.message
           : 'Failed to load staff.',
       );
     } finally {
       setLoading(false);
     }
-  }, [hospital.id]);
+  }, [hospital.id, hospital.plan, canManage, currentUserId]);
 
   useEffect(() => { void load(); }, [load]);
 
