@@ -535,18 +535,22 @@ export function NurseInpatientPage({ actor, onOpenPatient }: Pick<NurseCommonPro
               <div
                 key={b.id}
                 className={`rounded-xl border p-3.5 text-xs ${
-                  b.status === 'free'
-                    ? 'border-emerald-200 bg-emerald-50/70'
-                    : b.status === 'occupied'
-                      ? 'border-[#c8bcf7] bg-[#f4f1fd]'
-                      : 'border-amber-200 bg-amber-50'
+                  b.status === 'out_of_service'
+                    ? 'border-slate-300 bg-slate-200 text-slate-600'
+                    : b.status === 'free'
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : b.status === 'occupied'
+                        ? 'border-[#c8bcf7] bg-[#f4f1fd]'
+                        : 'border-amber-200 bg-amber-50'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[#16132b]">{b.bed_label}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase">{b.status}</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase">{b.status.replace(/_/g, ' ')}</span>
                 </div>
-                {b.patient ? (
+                {b.status === 'out_of_service' ? (
+                  <p className="mt-2 font-medium text-slate-600">Out of service — cannot be assigned</p>
+                ) : b.patient ? (
                   <button type="button" onClick={() => onOpenPatient(b.patient!.id, 'inpatient')} className="mt-2 block text-left font-semibold text-[#582BE8] hover:underline">
                     {b.patient.full_name} ({b.patient.mrn}) →
                   </button>

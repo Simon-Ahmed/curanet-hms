@@ -145,7 +145,7 @@ export interface WardBed {
   branch_id: string;
   ward_name: string;
   bed_label: string;
-  status: 'free' | 'occupied' | 'cleaning';
+  status: 'free' | 'occupied' | 'cleaning' | 'out_of_service';
   patient_id: string | null;
   updated_by_name: string | null;
   updated_at: string;

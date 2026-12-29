@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../App';
 import { CURANET_BRAND } from '../lib/brand';
+import { fetchPublicHospitalBranding } from '../settings/settingsApi';
 
 export default function HospitalLogin() {
   const navigate = useNavigate();
@@ -19,6 +20,17 @@ export default function HospitalLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [liveBrand, setLiveBrand] = useState<{ hospital_name: string; logo_url: string; brand_color: string } | null>(null);
+
+  useEffect(() => {
+    void fetchPublicHospitalBranding().then((b) => {
+      if (b) setLiveBrand(b);
+    });
+  }, []);
+
+  const brandColor = liveBrand?.brand_color || '#582BE8';
+  const brandLogo = liveBrand?.logo_url || CURANET_BRAND.logoMark;
+  const brandHospitalName = liveBrand?.hospital_name || '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,16 +89,22 @@ export default function HospitalLogin() {
         <div className="flex flex-col justify-between lg:min-h-[520px] lg:max-w-lg">
           <div className="flex items-center gap-4">
             <img
-              src={CURANET_BRAND.logoMark}
-              alt="CuraNet logo"
+              src={brandLogo}
+              alt={brandHospitalName || 'CuraNet logo'}
               className="h-14 w-14 rounded-2xl bg-white object-contain p-2 shadow-xl sm:h-16 sm:w-16"
             />
             <div>
               <p className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Cura<span className="text-[#c4b5fd]">Net</span>
+                {brandHospitalName ? (
+                  brandHospitalName
+                ) : (
+                  <>
+                    Cura<span className="text-[#c4b5fd]">Net</span>
+                  </>
+                )}
               </p>
               <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-white/70">
-                Hospital Portal
+                {brandHospitalName ? 'Powered by CuraNet' : 'Hospital Portal'}
               </p>
             </div>
           </div>
@@ -106,9 +124,12 @@ export default function HospitalLogin() {
           </div>
         </div>
 
-        {/* Right side: crisp executive sign-in card with subtle purple top fade */}
+        {/* Right side: crisp executive sign-in card with live hospital colour */}
         <div className="mt-8 w-full max-w-[420px] overflow-hidden rounded-2xl border border-white/25 bg-white shadow-[0_30px_80px_-24px_rgba(10,6,28,0.65)] lg:mt-0">
-          <div className="bg-gradient-to-br from-[#582BE8] via-[#4c24d0] to-[#341891] px-8 py-7 text-white">
+          <div
+            className="px-8 py-7 text-white"
+            style={{ background: `linear-gradient(135deg, ${brandColor}, #1e1448)` }}
+          >
             <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#ddd6fe]">
               Authorized Access
             </p>

@@ -54,7 +54,6 @@ import {
   BillingPage,
   DashboardPage,
   GenericClinicalModulePage,
-  HospitalSettingsPage,
   ImagingPage,
   InpatientPage,
   InventoryPage,
@@ -67,6 +66,7 @@ import {
 } from './HmsPages';
 import UsersPage from '../users/UsersModulePage';
 import RolesModulePage from '../roles/RolesModulePage';
+import SettingsModulePage from '../settings/SettingsModulePage';
 import { loadMyGranularPermissions } from '../roles/rolesApi';
 import {
   computeEffectiveGranularPermissions,
@@ -138,6 +138,7 @@ export default function HmsApp() {
   const [activeBranchId, setActiveBranchId] = useState('all');
   const [store, setStore] = useState<HmsStoreData | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [liveSettings, setLiveSettings] = useState<{ hospital_name: string; logo_url: string; brand_color: string } | null>(null);
   const [granularData, setGranularData] = useState<{
     roles: RoleRecord[];
     permissions: PermissionRecord[];
@@ -203,7 +204,7 @@ export default function HmsApp() {
       }
 
       const matchedMem = memberships.find((m) => m.hospital_id === hosp.id) ?? memberships[0];
-      const [verRes, entitlement, liveGranular] = await Promise.all([
+      const [verRes, entitlement, liveGranular, settingsRes] = await Promise.all([
         supabase
           .from('onboarding_configuration_versions')
           .select('*')
@@ -211,6 +212,11 @@ export default function HmsApp() {
           .maybeSingle(),
         loadCatalogueAndPlan(hosp.plan),
         loadMyGranularPermissions(hosp.id, userId),
+        supabase
+          .from('hospital_settings')
+          .select('hospital_name, logo_url, brand_color')
+          .eq('hospital_id', hosp.id)
+          .maybeSingle(),
       ]);
 
       if (cancelled) return;
@@ -232,6 +238,9 @@ export default function HmsApp() {
       setPlan(entitlement.plan);
       setAssignedRoleId(realRoleId);
       setGranularData(liveGranular);
+      if (settingsRes.data) {
+        setLiveSettings(settingsRes.data as { hospital_name: string; logo_url: string; brand_color: string });
+      }
       if (matchedMem.branch_id) setActiveBranchId(matchedMem.branch_id);
       setStore(loadHmsStore(hosp.id, ver.configuration));
       // Keep last_login_at authoritative & flip Invited -> Active on server
@@ -244,8 +253,19 @@ export default function HmsApp() {
     };
   }, [navigate, userId]);
 
-  // Real-time role & permission updates so changes apply immediately to logged-in users!
+  // Real-time role, permission & hospital settings updates so changes apply immediately to logged-in users!
   const hospitalId = hospital?.id ?? null;
+  const reloadBranding = () => {
+    if (!hospitalId) return;
+    void supabase
+      .from('hospital_settings')
+      .select('hospital_name, logo_url, brand_color')
+      .eq('hospital_id', hospitalId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) setLiveSettings(data as { hospital_name: string; logo_url: string; brand_color: string });
+      });
+  };
   useEffect(() => {
     if (!hospitalId || !userId) return;
     const channel = supabase
@@ -264,6 +284,11 @@ export default function HmsApp() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'staff_roles', filter: `hospital_id=eq.${hospitalId}` },
         () => { void loadMyGranularPermissions(hospitalId, userId).then(setGranularData); },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospital_settings', filter: `hospital_id=eq.${hospitalId}` },
+        () => { reloadBranding(); },
       )
       .subscribe();
     return () => {
@@ -408,7 +433,9 @@ export default function HmsApp() {
   const allowedByRole = Boolean(modulePerms?.view);
 
   const branches = config.organization?.branches ?? [];
-  const hospitalName = config.identity?.officialName || hospital.hospital_name;
+  const hospitalName = liveSettings?.hospital_name || config.identity?.officialName || hospital.hospital_name;
+  const brandLogo = liveSettings?.logo_url || CURANET_BRAND.logoMark;
+  const brandColor = liveSettings?.brand_color || '#582BE8';
 
   const grouped = visibleModules.reduce<Record<string, ModuleCatalogItem[]>>((acc, mod) => {
     if (!acc[mod.group_name]) acc[mod.group_name] = [];
@@ -549,7 +576,7 @@ export default function HmsApp() {
       case 'roles_permissions':
         return <RolesModulePage {...pageProps} />;
       case 'settings':
-        return <HospitalSettingsPage {...pageProps} />;
+        return <SettingsModulePage {...pageProps} onSettingsChanged={reloadBranding} />;
       default:
         if (ENTERPRISE_MODULE_IDS.has(activeModuleId)) {
           return <EnterpriseComingSoonPanel singleModuleId={activeModuleId} />;
@@ -563,8 +590,8 @@ export default function HmsApp() {
       <div className="flex items-center justify-between gap-2 px-4 pt-5 pb-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <img
-            src={CURANET_BRAND.logoMark}
-            alt="CuraNet"
+            src={brandLogo}
+            alt={hospitalName}
             className="h-9 w-9 rounded-xl bg-white object-contain p-1 shadow-sm"
           />
           <div className="min-w-0">
@@ -600,9 +627,10 @@ export default function HmsApp() {
                     key={mod.id}
                     type="button"
                     onClick={() => selectModule(mod.id)}
+                    style={active ? { backgroundColor: brandColor } : undefined}
                     className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition ${
                       active
-                        ? 'bg-[#582BE8] text-white shadow-sm'
+                        ? 'text-white shadow-sm'
                         : 'text-white/72 hover:bg-white/[0.08] hover:text-white'
                     }`}
                   >
