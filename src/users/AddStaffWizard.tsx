@@ -161,6 +161,7 @@ export default function AddStaffWizard({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [draftId, setDraftId] = useState<string | undefined>(editing?.id);
   const [serverStaffCode, setServerStaffCode] = useState<string | null>(editing?.staff_code ?? null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Photo state
   const [photoPath, setPhotoPath] = useState(editing?.photo_path ?? '');
@@ -432,7 +433,10 @@ export default function AddStaffWizard({
   };
 
   const safeClose = () => {
-    if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+    if (dirty) {
+      setShowLeaveConfirm(true);
+      return;
+    }
     onClose();
   };
 
@@ -762,6 +766,68 @@ export default function AddStaffWizard({
           </div>
         </div>
       </div>
+
+      {showLeaveConfirm && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#16132b]/65 p-4 backdrop-blur-[2px]"
+          onClick={() => !busy && setShowLeaveConfirm(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-changes-title"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[#e0dbf0] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 border-b border-[#efecf7] bg-[#faf9fd] px-6 py-4">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <div>
+                <h4 id="unsaved-changes-title" className="text-sm font-bold text-[#16132b]">
+                  Unsaved changes
+                </h4>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#5d5878]">
+                  You have unsaved details for this staff member. Save them as a draft or discard before closing.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-4 text-xs">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowLeaveConfirm(false)}
+                className="rounded-xl border border-[#e0dbf0] bg-white px-3.5 py-2 font-semibold text-[#5d5878] hover:bg-[#faf9fd]"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  await handleSaveDraft();
+                  setShowLeaveConfirm(false);
+                  onClose();
+                }}
+                className="rounded-xl border border-[#582BE8] bg-[#f4f1fd] px-3.5 py-2 font-semibold text-[#4620c4] hover:bg-[#eae3fc]"
+              >
+                Save draft & close
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  onClose();
+                }}
+                className="rounded-xl bg-red-600 px-3.5 py-2 font-semibold text-white hover:bg-red-700"
+              >
+                Discard & close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

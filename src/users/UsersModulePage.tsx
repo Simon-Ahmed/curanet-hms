@@ -18,6 +18,7 @@ import {
 import { FALLBACK_MODULE_CATALOGUE } from '../lib/modules/catalogue';
 import { resolveRoleLabel } from '../hms/configEngine';
 import type { HmsPageProps } from '../hms/HmsPages';
+import { ConfirmDialog } from '../nurse/ClinicalUi';
 import AddStaffWizard from './AddStaffWizard';
 import { ExportStaffModal, ImportStaffModal } from './ImportExportModals';
 import StaffProfilePage from './StaffProfilePage';
@@ -87,6 +88,14 @@ export default function UsersModulePage({
   const [actionReason, setActionReason] = useState('');
   const [actionDate, setActionDate] = useState(new Date().toISOString().slice(0, 10));
   const [bulkDept, setBulkDept] = useState(depts[0]?.name ?? '');
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string; copyText?: string; detailLabel?: string; detailValue?: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -415,7 +424,26 @@ export default function UsersModulePage({
                             <button type="button" onClick={async () => { setOpenMenuId(null); const r = await sendOrResendInvite(hospital.id, row.id); setToast({ kind: 'ok', text: r.delivery.status === 'sent' ? 'Invite sent!' : 'New private invite link issued (copy below).', detailLabel: 'Private 7-day link', detailValue: r.inviteLink, copyText: r.inviteLink }); await load(); }} className="block w-full px-3 py-1.5 hover:bg-[#f4f1fd]">Resend invite</button>
                           )}
                           {isAdmin && row.status === 'invited' && (
-                            <button type="button" onClick={async () => { setOpenMenuId(null); if (!window.confirm('Cancel this invitation link?')) return; await cancelInvite(hospital.id, row.id); setToast({ kind: 'ok', text: 'Invite cancelled.' }); await load(); }} className="block w-full px-3 py-1.5 text-red-600 hover:bg-red-50">Cancel invite</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setConfirmDialog({
+                                  title: 'Cancel invitation link',
+                                  message: `Disable the active invite link for ${row.full_name}? They will no longer be able to activate with this link.`,
+                                  confirmLabel: 'Cancel invite',
+                                  danger: true,
+                                  onConfirm: async () => {
+                                    await cancelInvite(hospital.id, row.id);
+                                    setToast({ kind: 'ok', text: 'Invite cancelled.' });
+                                    await load();
+                                  },
+                                });
+                              }}
+                              className="block w-full px-3 py-1.5 text-red-600 hover:bg-red-50"
+                            >
+                              Cancel invite
+                            </button>
                           )}
                           {isAdmin && row.email && row.status === 'active' && (
                             <button type="button" onClick={async () => { setOpenMenuId(null); const r = await sendPasswordReset(hospital.id, row.id); setToast({ kind: 'ok', text: r.message }); }} className="block w-full px-3 py-1.5 hover:bg-[#f4f1fd]">Reset password</button>
@@ -427,10 +455,47 @@ export default function UsersModulePage({
                             <button type="button" onClick={() => { setOpenMenuId(null); setActionModal({ kind: 'deactivate', row }); }} className="block w-full px-3 py-1.5 text-red-600 hover:bg-red-50">Deactivate</button>
                           )}
                           {isAdmin && (row.status === 'suspended' || row.status === 'deactivated') && (
-                            <button type="button" onClick={async () => { setOpenMenuId(null); if (!window.confirm(`Reactivate ${row.full_name}?`)) return; await reactivateMember(hospital.id, row.id, 'Reactivated by admin'); setToast({ kind: 'ok', text: `${row.full_name} reactivated.` }); await load(); }} className="block w-full px-3 py-1.5 text-emerald-700 hover:bg-emerald-50">Reactivate</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setConfirmDialog({
+                                  title: `Reactivate ${row.full_name}`,
+                                  message: `Restore login access and hospital role permissions for ${row.full_name}?`,
+                                  confirmLabel: 'Reactivate',
+                                  onConfirm: async () => {
+                                    await reactivateMember(hospital.id, row.id, 'Reactivated by admin');
+                                    setToast({ kind: 'ok', text: `${row.full_name} reactivated.` });
+                                    await load();
+                                  },
+                                });
+                              }}
+                              className="block w-full px-3 py-1.5 text-emerald-700 hover:bg-emerald-50"
+                            >
+                              Reactivate
+                            </button>
                           )}
                           {isAdmin && row.status === 'draft' && !row.ever_logged_in && !row.user_id && (
-                            <button type="button" onClick={async () => { setOpenMenuId(null); if (!window.confirm('Delete this unused draft?')) return; await deleteDraftStaff(hospital.id, row.id); setToast({ kind: 'ok', text: 'Draft deleted.' }); await load(); }} className="block w-full px-3 py-1.5 text-red-600 hover:bg-red-50">Remove draft</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setConfirmDialog({
+                                  title: 'Remove unused draft',
+                                  message: `Permanently delete the unused draft record for ${row.full_name}? Their Staff ID number will never be reused.`,
+                                  confirmLabel: 'Remove draft',
+                                  danger: true,
+                                  onConfirm: async () => {
+                                    await deleteDraftStaff(hospital.id, row.id);
+                                    setToast({ kind: 'ok', text: 'Draft deleted.' });
+                                    await load();
+                                  },
+                                });
+                              }}
+                              className="block w-full px-3 py-1.5 text-red-600 hover:bg-red-50"
+                            >
+                              Remove draft
+                            </button>
                           )}
                         </div>
                       )}
@@ -513,6 +578,29 @@ export default function UsersModulePage({
             </div>
           </div>
         </div>
+      )}
+
+      {confirmDialog && (
+        <ConfirmDialog
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          danger={confirmDialog.danger}
+          busy={confirmBusy}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={async () => {
+            setConfirmBusy(true);
+            try {
+              await confirmDialog.onConfirm();
+              setConfirmDialog(null);
+            } catch (e) {
+              setConfirmDialog(null);
+              setToast({ kind: 'err', text: e instanceof Error ? e.message : 'Action failed.' });
+            } finally {
+              setConfirmBusy(false);
+            }
+          }}
+        />
       )}
     </div>
   );
