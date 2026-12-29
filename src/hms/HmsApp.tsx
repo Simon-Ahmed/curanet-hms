@@ -12,6 +12,7 @@ import {
   FlaskConical,
   GitBranch,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -65,6 +66,16 @@ import {
   ReportsPage,
 } from './HmsPages';
 import UsersPage from '../users/UsersModulePage';
+import RolesModulePage from '../roles/RolesModulePage';
+import { loadMyGranularPermissions } from '../roles/rolesApi';
+import {
+  computeEffectiveGranularPermissions,
+  granularIdsToModulePermissionMap,
+  type PermissionRecord,
+  type RolePermissionRecord,
+  type RoleRecord,
+  type StaffRoleAssignment,
+} from '../roles/types';
 import PatientWorkspace from '../nurse/PatientWorkspace';
 import { EnterpriseComingSoonPanel } from '../nurse/ClinicalUi';
 import {
@@ -84,6 +95,7 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   patient_registration: UserPlus,
   medical_records: Stethoscope,
   staff_roles: Users,
+  roles_permissions: KeyRound,
   workflows: GitBranch,
   settings: Settings,
   audit_log: ShieldCheck,
@@ -126,6 +138,13 @@ export default function HmsApp() {
   const [activeBranchId, setActiveBranchId] = useState('all');
   const [store, setStore] = useState<HmsStoreData | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [granularData, setGranularData] = useState<{
+    roles: RoleRecord[];
+    permissions: PermissionRecord[];
+    rolePermissions: RolePermissionRecord[];
+    assignments: StaffRoleAssignment[];
+  } | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const activeModuleId = useMemo(() => {
     const cleaned = location.pathname.replace(/^\/hms\/?/, '').split('/')[0];
@@ -184,13 +203,14 @@ export default function HmsApp() {
       }
 
       const matchedMem = memberships.find((m) => m.hospital_id === hosp.id) ?? memberships[0];
-      const [verRes, entitlement] = await Promise.all([
+      const [verRes, entitlement, liveGranular] = await Promise.all([
         supabase
           .from('onboarding_configuration_versions')
           .select('*')
           .eq('id', hosp.configuration_version_id)
           .maybeSingle(),
         loadCatalogueAndPlan(hosp.plan),
+        loadMyGranularPermissions(hosp.id, userId),
       ]);
 
       if (cancelled) return;
@@ -211,6 +231,7 @@ export default function HmsApp() {
       setCatalogue(entitlement.catalogue);
       setPlan(entitlement.plan);
       setAssignedRoleId(realRoleId);
+      setGranularData(liveGranular);
       if (matchedMem.branch_id) setActiveBranchId(matchedMem.branch_id);
       setStore(loadHmsStore(hosp.id, ver.configuration));
       // Keep last_login_at authoritative & flip Invited -> Active on server
@@ -223,6 +244,41 @@ export default function HmsApp() {
     };
   }, [navigate, userId]);
 
+  // Real-time role & permission updates so changes apply immediately to logged-in users!
+  const hospitalId = hospital?.id ?? null;
+  useEffect(() => {
+    if (!hospitalId || !userId) return;
+    const channel = supabase
+      .channel(`roles-sync-${hospitalId}-${userId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'roles', filter: `hospital_id=eq.${hospitalId}` },
+        () => { void loadMyGranularPermissions(hospitalId, userId).then(setGranularData); },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'role_permissions', filter: `hospital_id=eq.${hospitalId}` },
+        () => { void loadMyGranularPermissions(hospitalId, userId).then(setGranularData); },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'staff_roles', filter: `hospital_id=eq.${hospitalId}` },
+        () => { void loadMyGranularPermissions(hospitalId, userId).then(setGranularData); },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [hospitalId, userId]);
+
+  // Automatic expiry tick so temporary access vanishes without anyone acting
+  useEffect(() => {
+    const hasTemp = Boolean(granularData?.assignments.some((a) => a.end_at));
+    if (!hasTemp) return;
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [granularData]);
+
   const config: OnboardingConfiguration | null = version?.configuration ?? null;
   const roles = config?.roles?.templates ?? [];
   const activeRole = useMemo(
@@ -230,11 +286,52 @@ export default function HmsApp() {
     [assignedRoleId, roles],
   );
 
-  // Strict 4-level access rule: Plan > Hospital Enabled > Assigned Role > Action
+  // Live granular permission union (multi-role + temporary expiry + blocked rules)
+  const granularComputed = useMemo(() => {
+    if (!granularData) return null;
+    return computeEffectiveGranularPermissions({
+      assignments: granularData.assignments,
+      roles: granularData.roles,
+      rolePermissions: granularData.rolePermissions,
+      permissionsCatalog: granularData.permissions,
+      nowMs: nowTick,
+    });
+  }, [granularData, nowTick]);
+
+  // Strict 4-level access rule: Plan > Hospital Enabled > Assigned Role(s) > Action
   const effectivePermissions: Record<string, ModulePermissionSet> = useMemo(() => {
     if (!config || !activeRole) return {};
+    if (granularData && granularComputed) {
+      const fromDb = granularIdsToModulePermissionMap(
+        granularComputed.allowedPermissionIds,
+        granularData.permissions,
+      );
+      const allowedByPlan = new Set(plan.allowed_module_ids);
+      const selectedByHospital = new Set((config.services?.selected ?? []).map((id) => id.toLowerCase()));
+      const result: Record<string, ModulePermissionSet> = {};
+      for (const mod of catalogue) {
+        const planOk = mod.is_core || (mod.status === 'ready' && allowedByPlan.has(mod.id));
+        const hospOk = mod.is_core || selectedByHospital.has(mod.id);
+        if (!planOk || !hospOk) continue;
+        const p = fromDb[mod.id];
+        if (!p || !p.view) continue;
+        result[mod.id] = {
+          view: p.view,
+          create: mod.id === 'audit_log' ? false : p.create,
+          edit: mod.id === 'audit_log' ? false : p.edit,
+          approve: mod.id === 'audit_log' ? false : p.approve,
+          export: p.export,
+        };
+      }
+      // Guarantee Hospital Admin can always open Roles & Permissions to prevent lockout
+      if (activeRole.id === 'hospital_admin') {
+        result.roles_permissions = { view: true, create: true, edit: true, approve: true, export: true };
+        if (!result.overview) result.overview = { view: true, create: false, edit: false, approve: false, export: false };
+      }
+      return result;
+    }
     return resolveEffectivePermissions({ catalogue, plan, config, role: activeRole });
-  }, [activeRole, catalogue, config, plan]);
+  }, [activeRole, catalogue, config, granularComputed, granularData, plan]);
 
   const visibleModules = useMemo(
     () => catalogue.filter((m) => Boolean(effectivePermissions[m.id]?.view)),
@@ -377,6 +474,18 @@ export default function HmsApp() {
         />
       );
     }
+    // Direct URL guard proving e.g. a Nurse cannot diagnose or prescribe even by direct address!
+    if (activeModuleId === 'diagnose' || activeModuleId === 'prescribe') {
+      const neededPerm = activeModuleId === 'diagnose' ? 'medical_records.diagnose' : 'medical_records.prescribe';
+      const allowed = granularComputed
+        ? granularComputed.allowedPermissionIds.has(neededPerm)
+        : activeRole.id.toLowerCase() === 'doctor';
+      if (!allowed) {
+        return <NoAccessView moduleId={activeModuleId} reason="role" />;
+      }
+      return <GenericClinicalModulePage {...pageProps} moduleId="medical_records" />;
+    }
+
     if (!modDef || !allowedByPlan || !enabledByHospital) {
       return <NoAccessView moduleId={activeModuleId} reason="disabled" />;
     }
@@ -437,6 +546,8 @@ export default function HmsApp() {
         return <ReportsPage {...pageProps} />;
       case 'staff_roles':
         return <UsersPage {...pageProps} />;
+      case 'roles_permissions':
+        return <RolesModulePage {...pageProps} />;
       case 'settings':
         return <HospitalSettingsPage {...pageProps} />;
       default:

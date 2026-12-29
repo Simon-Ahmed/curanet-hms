@@ -81,14 +81,15 @@ export const FALLBACK_MODULE_CATALOGUE: ModuleCatalogItem[] = [
   { id: 'patient_registration', name: 'Patient registration', group_name: 'Core', description: 'Registration, identity and medical record numbers (MRN).', dependencies: [], is_core: true, status: 'ready', sort_order: 20 },
   { id: 'medical_records', name: 'Medical records', group_name: 'Core', description: 'Structured EMR, diagnoses, visit notes and history.', dependencies: [], is_core: true, status: 'ready', sort_order: 30 },
   { id: 'staff_roles', name: 'Users', group_name: 'Core', description: 'Create staff accounts, invite by private link or Staff ID, assign roles, deactivate and manage access.', dependencies: [], is_core: true, status: 'ready', sort_order: 40 },
+  { id: 'roles_permissions', name: 'Roles and permissions', group_name: 'Core', description: 'Manage hospital roles, action permissions, data reach, temporary assignments, comparisons, and change history.', dependencies: [], is_core: true, status: 'ready', sort_order: 45 },
   { id: 'workflows', name: 'Approvals', group_name: 'Core', description: 'Multi-step approval workflows and separation of duties.', dependencies: [], is_core: true, status: 'ready', sort_order: 50 },
   { id: 'settings', name: 'Hospital settings', group_name: 'Core', description: 'Hospital profile, branches, departments and operational rules.', dependencies: [], is_core: true, status: 'ready', sort_order: 60 },
   { id: 'audit_log', name: 'Audit log', group_name: 'Core', description: 'Immutable activity log of sensitive actions and access.', dependencies: [], is_core: true, status: 'ready', sort_order: 70 },
 
   // Patient flow (7)
-  { id: 'appointments', name: 'Appointments and queue', group_name: 'Patient flow', description: 'Scheduling, check-in, doctor queues and wait tracking.', dependencies: [], is_core: false, status: 'ready', sort_order: 110 },
+  { id: 'appointments', name: 'Appointments and queue', group_name: 'Patient flow', description: 'Scheduling, check-in, doctor queues and wait tracking.', dependencies: [], is_core: true, status: 'ready', sort_order: 110 },
   { id: 'triage', name: 'Triage', group_name: 'Patient flow', description: 'Vitals intake, acuity scoring and clinical prioritization.', dependencies: [], is_core: false, status: 'ready', sort_order: 120 },
-  { id: 'outpatient', name: 'Outpatient', group_name: 'Patient flow', description: 'Consultation rooms, clinics and follow-up visits.', dependencies: [], is_core: false, status: 'ready', sort_order: 130 },
+  { id: 'outpatient', name: 'Outpatient', group_name: 'Patient flow', description: 'Consultation rooms, clinics and follow-up visits.', dependencies: [], is_core: true, status: 'ready', sort_order: 130 },
   { id: 'emergency', name: 'Emergency', group_name: 'Patient flow', description: 'Emergency admissions, resuscitation bays and urgent care.', dependencies: [], is_core: false, status: 'ready', sort_order: 140 },
   { id: 'inpatient', name: 'Inpatient and wards', group_name: 'Patient flow', description: 'Admissions, wards, bed tracking, transfers and discharge.', dependencies: [], is_core: false, status: 'ready', sort_order: 150 },
   { id: 'nursing', name: 'Nursing', group_name: 'Patient flow', description: 'Nursing care plans, medication administration and ward handovers.', dependencies: ['inpatient'], is_core: false, status: 'ready', sort_order: 160 },
@@ -111,18 +112,18 @@ export const FALLBACK_MODULE_CATALOGUE: ModuleCatalogItem[] = [
   { id: 'hiv_tb', name: 'HIV and TB', group_name: 'Specialty', description: 'ART/DOTS clinic tracking, adherence and program reporting.', dependencies: [], is_core: false, status: 'coming_soon', sort_order: 390 },
 
   // Diagnostics (4)
-  { id: 'laboratory', name: 'Laboratory', group_name: 'Diagnostics', description: 'Lab orders, sample collection, processing and result release.', dependencies: [], is_core: false, status: 'ready', sort_order: 410 },
+  { id: 'laboratory', name: 'Laboratory', group_name: 'Diagnostics', description: 'Lab orders, sample collection, processing and result release.', dependencies: [], is_core: true, status: 'ready', sort_order: 410 },
   { id: 'imaging', name: 'Imaging and radiology', group_name: 'Diagnostics', description: 'Radiology orders, modalities and diagnostic reports.', dependencies: [], is_core: false, status: 'ready', sort_order: 420 },
   { id: 'pathology', name: 'Pathology', group_name: 'Diagnostics', description: 'Histopathology specimens, slides and reporting.', dependencies: ['laboratory'], is_core: false, status: 'coming_soon', sort_order: 430 },
   { id: 'blood_bank', name: 'Blood bank', group_name: 'Diagnostics', description: 'Donor screening, blood inventory, crossmatch and transfusions.', dependencies: ['laboratory'], is_core: false, status: 'coming_soon', sort_order: 440 },
 
   // Supplies (3)
-  { id: 'pharmacy', name: 'Pharmacy', group_name: 'Supplies', description: 'Dispensing, prescriptions and controlled medicines register.', dependencies: [], is_core: false, status: 'ready', sort_order: 510 },
+  { id: 'pharmacy', name: 'Pharmacy', group_name: 'Supplies', description: 'Dispensing, prescriptions and controlled medicines register.', dependencies: [], is_core: true, status: 'ready', sort_order: 510 },
   { id: 'inventory', name: 'Inventory', group_name: 'Supplies', description: 'Stores, batches, expiry tracking and stock control.', dependencies: [], is_core: false, status: 'ready', sort_order: 520 },
   { id: 'procurement', name: 'Procurement', group_name: 'Supplies', description: 'Requisitions, purchase orders, vendors and receiving.', dependencies: ['inventory'], is_core: false, status: 'ready', sort_order: 530 },
 
   // Finance (3)
-  { id: 'billing', name: 'Billing and cashier', group_name: 'Finance', description: 'Invoices, cash points, ETB tax, receipts and payments.', dependencies: [], is_core: false, status: 'ready', sort_order: 610 },
+  { id: 'billing', name: 'Billing and cashier', group_name: 'Finance', description: 'Invoices, cash points, ETB tax, receipts and payments.', dependencies: [], is_core: true, status: 'ready', sort_order: 610 },
   { id: 'insurance', name: 'Insurance and claims', group_name: 'Finance', description: 'Payers (NHIF, CBHI, private), eligibility and claims.', dependencies: ['billing'], is_core: false, status: 'ready', sort_order: 620 },
   { id: 'accounting', name: 'Accounting', group_name: 'Finance', description: 'General ledger, journals, chart of accounts and reconciliation.', dependencies: ['billing'], is_core: false, status: 'coming_soon', sort_order: 630 },
 
@@ -415,8 +416,12 @@ export function resolveEffectivePermissions(params: {
     if (!hospitalOk) continue;
 
     // Hospital admin receives full access to all enabled, plan-allowed modules
+    // EXCEPT audit_log create/edit/approve which are permanently blocked for everyone!
     if (isHospitalAdmin) {
-      result[mod.id] = { ...FULL_PERMS };
+      result[mod.id] =
+        mod.id === 'audit_log'
+          ? { view: true, create: false, edit: false, approve: false, export: true }
+          : { ...FULL_PERMS };
       continue;
     }
 
@@ -429,9 +434,9 @@ export function resolveEffectivePermissions(params: {
       if (!p || !p.view) continue;
       result[mod.id] = {
         view: Boolean(p.view),
-        create: Boolean(p.create),
-        edit: Boolean(p.edit),
-        approve: Boolean(p.approve),
+        create: mod.id === 'audit_log' ? false : Boolean(p.create),
+        edit: mod.id === 'audit_log' ? false : Boolean(p.edit),
+        approve: mod.id === 'audit_log' ? false : Boolean(p.approve),
         export: Boolean(p.export),
       };
     } else {
