@@ -53,6 +53,12 @@ export default function HospitalLogin() {
       setBusy(false);
       return;
     }
+    try {
+      const { supabase } = await import('../lib/supabase');
+      await supabase.rpc('sync_my_last_login');
+    } catch {
+      // HmsApp also syncs on mount
+    }
     navigate(nextPath.startsWith('/onboarding/') ? '/' : nextPath, { replace: true });
   };
 

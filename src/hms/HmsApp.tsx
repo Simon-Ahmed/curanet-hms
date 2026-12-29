@@ -213,6 +213,8 @@ export default function HmsApp() {
       setAssignedRoleId(realRoleId);
       if (matchedMem.branch_id) setActiveBranchId(matchedMem.branch_id);
       setStore(loadHmsStore(hosp.id, ver.configuration));
+      // Keep last_login_at authoritative & flip Invited -> Active on server
+      void supabase.rpc('sync_my_last_login');
       setLoading(false);
     })();
 

@@ -103,6 +103,13 @@ export default function StaffActivatePage() {
       email: preview.email,
       password,
     });
+    if (!signInErr) {
+      try {
+        await supabase.rpc('sync_my_last_login');
+      } catch {
+        // HmsApp also syncs on mount
+      }
+    }
     setSubmitting(false);
     if (signInErr) {
       navigate('/login', { replace: true });

@@ -48,6 +48,7 @@ export interface StaffProfile {
   licence_issue_date: string | null;
   licence_expiry_date: string | null;
   highest_qualification: string | null;
+  qualification_other?: string | null;
   institution: string | null;
   graduation_year: number | null;
   years_experience: number | null;

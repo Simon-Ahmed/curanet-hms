@@ -38,10 +38,13 @@ export default function SetPasswordPage({ onCompleted }: { onCompleted: () => vo
         return;
       }
 
-      // Mark directory record active & password changed (best effort)
-      await supabase.functions.invoke('staff-admin', {
-        body: { action: 'complete_password_setup' },
-      });
+      // Mark directory record active & password changed + record authoritative last_login_at
+      await Promise.allSettled([
+        supabase.functions.invoke('staff-admin', {
+          body: { action: 'complete_password_setup' },
+        }),
+        supabase.rpc('sync_my_last_login'),
+      ]);
 
       await supabase.auth.refreshSession();
       onCompleted();
