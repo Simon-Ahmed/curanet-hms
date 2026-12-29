@@ -63,8 +63,8 @@ import {
   PatientsPage,
   PharmacyPage,
   ReportsPage,
-  StaffRolesPage,
 } from './HmsPages';
+import UsersPage from './UsersPage';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -346,7 +346,7 @@ export default function HmsApp() {
       case 'reports':
         return <ReportsPage {...pageProps} />;
       case 'staff_roles':
-        return <StaffRolesPage {...pageProps} />;
+        return <UsersPage {...pageProps} />;
       case 'settings':
         return <HospitalSettingsPage {...pageProps} />;
       default:

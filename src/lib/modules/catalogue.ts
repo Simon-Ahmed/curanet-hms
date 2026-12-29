@@ -80,7 +80,7 @@ export const FALLBACK_MODULE_CATALOGUE: ModuleCatalogItem[] = [
   { id: 'overview', name: 'Dashboard', group_name: 'Core', description: 'Hospital daily overview and role-specific workspace.', dependencies: [], is_core: true, status: 'ready', sort_order: 10 },
   { id: 'patient_registration', name: 'Patient registration', group_name: 'Core', description: 'Registration, identity and medical record numbers (MRN).', dependencies: [], is_core: true, status: 'ready', sort_order: 20 },
   { id: 'medical_records', name: 'Medical records', group_name: 'Core', description: 'Structured EMR, diagnoses, visit notes and history.', dependencies: [], is_core: true, status: 'ready', sort_order: 30 },
-  { id: 'staff_roles', name: 'Staff and roles', group_name: 'Core', description: 'Staff directory, invitations, role assignments and permissions.', dependencies: [], is_core: true, status: 'ready', sort_order: 40 },
+  { id: 'staff_roles', name: 'Users', group_name: 'Core', description: 'Create staff accounts, invite by private link or Staff ID, assign roles, deactivate and manage access.', dependencies: [], is_core: true, status: 'ready', sort_order: 40 },
   { id: 'workflows', name: 'Approvals', group_name: 'Core', description: 'Multi-step approval workflows and separation of duties.', dependencies: [], is_core: true, status: 'ready', sort_order: 50 },
   { id: 'settings', name: 'Hospital settings', group_name: 'Core', description: 'Hospital profile, branches, departments and operational rules.', dependencies: [], is_core: true, status: 'ready', sort_order: 60 },
   { id: 'audit_log', name: 'Audit log', group_name: 'Core', description: 'Immutable activity log of sensitive actions and access.', dependencies: [], is_core: true, status: 'ready', sort_order: 70 },

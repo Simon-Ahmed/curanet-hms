@@ -23,16 +23,31 @@ export default function HospitalLogin() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
-      setError('Enter both your email address and password.');
+    const identifier = email.trim();
+    if (!identifier || !password) {
+      setError('Enter your email or staff ID and password.');
       return;
     }
     setBusy(true);
-    const { error: loginError } = await login(email.trim(), password);
+    let loginEmail = identifier;
+    if (!identifier.includes('@')) {
+      const { supabase } = await import('../lib/supabase');
+      const { data, error: resolveErr } = await supabase.functions.invoke('staff-admin', {
+        body: { action: 'resolve_staff_login', staffCode: identifier },
+      });
+      if (resolveErr || !(data as { loginEmail?: string })?.loginEmail) {
+        setError('Staff ID not found or account is inactive.');
+        setBusy(false);
+        return;
+      }
+      loginEmail = (data as { loginEmail: string }).loginEmail;
+    }
+
+    const { error: loginError } = await login(loginEmail, password);
     if (loginError) {
       setError(
         loginError.toLowerCase().includes('invalid login')
-          ? 'Incorrect email or password.'
+          ? 'Incorrect email/staff ID or password.'
           : loginError,
       );
       setBusy(false);
@@ -109,17 +124,17 @@ export default function HospitalLogin() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#3b3556]">
-                  Email address
+                  Email or Staff ID
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8c86a8]" />
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@hospital.et"
-                    autoComplete="email"
+                    placeholder="name@hospital.et or NUR-014"
+                    autoComplete="username"
                     className="w-full rounded-xl border border-[#e0dbf0] bg-[#faf9fd] py-2.5 pl-10 pr-4 text-sm text-[#16132b] outline-none transition placeholder:text-[#9c96b4] focus:border-[#582BE8] focus:bg-white focus:ring-4 focus:ring-[#582BE8]/12"
                   />
                 </div>

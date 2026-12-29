@@ -6,6 +6,8 @@ import HospitalLogin from './pages/HospitalLogin';
 import HomeRedirect from './pages/HomeRedirect';
 import OnboardingActivate from './pages/OnboardingActivate';
 import OnboardingWorkspace from './pages/OnboardingWorkspace';
+import StaffActivatePage from './pages/StaffActivatePage';
+import SetPasswordPage from './pages/SetPasswordPage';
 import HmsApp from './hms/HmsApp';
 
 interface AuthContextType {
@@ -13,6 +15,7 @@ interface AuthContextType {
   user: User | null;
   login: (email: string, password: string) => Promise<{ error?: string }>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
   loading: boolean;
 }
 
@@ -21,6 +24,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   login: async () => ({}),
   logout: async () => {},
+  refreshUser: async () => {},
   loading: true,
 });
 
@@ -29,7 +33,7 @@ export function useAuth() {
 }
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, user, loading, refreshUser } = useAuth();
   const location = useLocation();
   if (loading) {
     return (
@@ -42,6 +46,9 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   if (!isAuthenticated) {
     const next = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
+  if (user?.user_metadata?.must_change_password === true) {
+    return <SetPasswordPage onCompleted={() => void refreshUser()} />;
   }
   return <>{children}</>;
 }
@@ -74,12 +81,18 @@ export default function App() {
     setUser(null);
   };
 
+  const refreshUser = async () => {
+    const { data } = await supabase.auth.getUser();
+    setUser(data.user ?? null);
+  };
+
   return (
-    <AuthContext.Provider value={{ isAuthenticated: !!user, user, login, logout, loading }}>
+    <AuthContext.Provider value={{ isAuthenticated: !!user, user, login, logout, refreshUser, loading }}>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<HospitalLogin />} />
           <Route path="/onboarding/activate" element={<OnboardingActivate />} />
+          <Route path="/staff/activate" element={<StaffActivatePage />} />
           <Route
             path="/onboarding/:hospitalId"
             element={
