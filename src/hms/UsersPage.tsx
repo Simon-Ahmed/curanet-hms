@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { resolveRoleLabel } from './configEngine';
@@ -98,9 +99,29 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
 
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [result, setResult] = useState<ResultBanner | null>(null);
   const [copied, setCopied] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
   const [editingRow, setEditingRow] = useState<DirectoryRow | null>(null);
+
+  const openAddModal = () => {
+    setModalError(null);
+    setFormError(null);
+    setShowAddModal(true);
+  };
+
+  useEffect(() => {
+    if (!showAddModal && !editingRow) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        setShowAddModal(false);
+        setEditingRow(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAddModal, editingRow, busy]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -133,6 +154,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     setFormError(null);
     setResult(null);
     setBusy(true);
@@ -155,7 +177,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
     setBusy(false);
 
     if (error) {
-      setFormError(await extractFnError(error));
+      setModalError(await extractFnError(error));
       return;
     }
 
@@ -187,6 +209,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
     setEmail('');
     setPhone('');
     setStaffCode('');
+    setShowAddModal(false);
     await loadUsers();
   };
 
@@ -206,12 +229,13 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
 
   const handleCsvUpload = async (file: File | null) => {
     if (!file) return;
+    setModalError(null);
     setFormError(null);
     setResult(null);
     const text = await file.text();
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (lines.length < 2) {
-      setFormError('CSV file must include a header row and at least one staff row.');
+      setModalError('CSV file must include a header row and at least one staff row.');
       return;
     }
     const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
@@ -237,7 +261,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
     });
     setBusy(false);
     if (error) {
-      setFormError(await extractFnError(error));
+      setModalError(await extractFnError(error));
       return;
     }
     const res = data as { created: number; failed: number };
@@ -245,6 +269,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
       title: `Bulk upload complete: ${res.created} created, ${res.failed} failed`,
       subtitle: 'Invited staff received single-use 7-day links; staff without email received Staff ID accounts.',
     });
+    setShowAddModal(false);
     await loadUsers();
   };
 
@@ -285,7 +310,7 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
             Hospital admins create every staff account. Staff never sign themselves up.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {quota && (
             <span className="rounded-full border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1.5 text-xs font-semibold text-[#4620c4]">
               Seats: {quota.usedSeats} / {quota.maxSeats === null ? 'Unlimited' : quota.maxSeats} ({quota.planName})
@@ -294,10 +319,19 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
           <button
             type="button"
             onClick={() => void loadUsers()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e0dbf0] bg-white px-3 py-1.5 text-xs font-medium text-[#4b4663] hover:bg-[#faf9fd]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e0dbf0] bg-white px-3 py-2 text-xs font-medium text-[#4b4663] hover:bg-[#faf9fd]"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#4620C4]"
+            >
+              <UserPlus className="h-3.5 w-3.5" /> Add Staff
+            </button>
+          )}
         </div>
       </div>
 
@@ -315,16 +349,26 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
               <p className="text-sm font-bold text-[#16132b]">{result.title}</p>
               <p className="mt-0.5 text-xs text-[#4b4663]">{result.subtitle}</p>
             </div>
-            {result.copyText && (
+            <div className="flex items-center gap-2">
+              {result.copyText && (
+                <button
+                  type="button"
+                  onClick={() => copy(result.copyText!)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#582BE8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4620C4]"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => copy(result.copyText!)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#582BE8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4620C4]"
+                onClick={() => setResult(null)}
+                className="rounded-lg p-1.5 text-[#6b6485] hover:bg-white/70 hover:text-[#16132b]"
+                aria-label="Dismiss message"
               >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? 'Copied' : 'Copy'}
+                <X className="h-4 w-4" />
               </button>
-            )}
+            </div>
           </div>
           {result.detailValue && (
             <div className="mt-3 rounded-xl bg-white px-3.5 py-2.5 text-xs">
@@ -340,191 +384,42 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
       )}
 
       {formError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-          {formError}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+          <span>{formError}</span>
+          <button
+            type="button"
+            onClick={() => setFormError(null)}
+            className="rounded p-0.5 text-red-500 hover:bg-red-100"
+            aria-label="Dismiss error"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      {canManage && (
-        <section className="rounded-2xl border border-[#e7e3f3] bg-white p-5 shadow-sm">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-4 w-4 text-[#582BE8]" />
-              <h3 className="text-sm font-semibold text-[#16132b]">Add Staff Account</h3>
-            </div>
-            <div className="flex rounded-xl border border-[#e5e0f4] bg-[#faf9fd] p-1 text-xs font-medium">
-              {[
-                { id: 'email', label: 'Invite by Email' },
-                { id: 'staff_id', label: 'No Email (Staff ID)' },
-                { id: 'bulk', label: 'CSV Upload' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id as 'email' | 'staff_id' | 'bulk')}
-                  className={`rounded-lg px-3 py-1 transition ${
-                    tab === t.id ? 'bg-[#582BE8] text-white' : 'text-[#5d5878] hover:text-[#16132b]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {tab === 'bulk' ? (
-            <div className="space-y-4 rounded-xl border border-dashed border-[#c9bff2] bg-[#faf9fd] p-6 text-center">
-              <Upload className="mx-auto h-7 w-7 text-[#582BE8]" />
-              <div>
-                <p className="text-sm font-semibold text-[#16132b]">Upload Staff Spreadsheet (CSV)</p>
-                <p className="mt-1 text-xs text-[#6b6485]">
-                  Columns: <code>full_name,email,phone,role,department,branch,staff_id</code>. Rows without email get Staff ID accounts.
-                </p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={downloadTemplate}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#ddd5fa] bg-white px-4 py-2 text-xs font-semibold text-[#4620c4]"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download CSV template
-                </button>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]">
-                  <Upload className="h-3.5 w-3.5" /> {busy ? 'Uploading…' : 'Choose CSV file'}
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    disabled={busy}
-                    onChange={(e) => void handleCsvUpload(e.target.files?.[0] ?? null)}
-                  />
-                </label>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Full name *</label>
-                <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Sister Sara" className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]" />
-              </div>
-
-              {tab === 'email' ? (
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Email address *</label>
-                  <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nurse@hospital.et" className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]" />
-                </div>
-              ) : (
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Staff ID *</label>
-                  <input required value={staffCode} onChange={(e) => setStaffCode(e.target.value)} placeholder="e.g. NUR-014" className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 font-mono text-sm outline-none focus:border-[#582BE8]" />
-                </div>
-              )}
-
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Phone</label>
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+251 9..." className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]" />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Role *</label>
-                <select value={roleId} onChange={(e) => setRoleId(e.target.value)} className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]">
-                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Department</label>
-                <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]">
-                  <option value="">Unassigned</option>
-                  {depts.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Branch</label>
-                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8]">
-                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </div>
-
-              {tab === 'staff_id' && (
-                <div className="sm:col-span-2 lg:col-span-2">
-                  <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Temporary password (forced change at first login)</label>
-                  <div className="flex gap-2">
-                    <input required minLength={8} value={tempPassword} onChange={(e) => setTempPassword(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[#ddd5fa] px-3 py-2 font-mono text-sm outline-none focus:border-[#582BE8]" />
-                    <button type="button" onClick={() => setTempPassword(genPassword())} className="rounded-xl border border-[#ddd5fa] bg-[#faf9fd] px-3 py-2 text-[#4620c4]" title="Generate">
-                      <KeyRound className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-end sm:col-span-2 lg:col-span-3">
-                <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-[#582BE8] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#4620C4] disabled:opacity-60">
-                  <Mail className="h-4 w-4" />
-                  {busy
-                    ? 'Creating…'
-                    : tab === 'email'
-                      ? 'Send 7-day private invite link'
-                      : 'Create Staff ID & temp password'}
-                </button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
-
-      {editingRow && (
-        <section className="rounded-2xl border border-[#582BE8]/30 bg-[#f8f6ff] p-5">
-          <h4 className="text-sm font-bold text-[#16132b]">Edit {editingRow.full_name}</h4>
-          <div className="mt-3 grid gap-3 sm:grid-cols-4">
-            <select
-              value={editingRow.hospital_role_id}
-              onChange={(e) => setEditingRow({ ...editingRow, hospital_role_id: e.target.value })}
-              className="rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm"
-            >
-              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-            <select
-              value={editingRow.department_id ?? ''}
-              onChange={(e) => setEditingRow({ ...editingRow, department_id: e.target.value })}
-              className="rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm"
-            >
-              <option value="">Unassigned</option>
-              {depts.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
-            </select>
-            <button
-              type="button"
-              onClick={() =>
-                void rowAction(
-                  {
-                    action: 'update_member',
-                    directoryId: editingRow.id,
-                    roleId: editingRow.hospital_role_id,
-                    departmentId: editingRow.department_id || null,
-                  },
-                  `Updated ${editingRow.full_name}`,
-                )
-              }
-              className="rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white"
-            >
-              Save changes
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingRow(null)}
-              className="rounded-xl border border-[#ddd5fa] bg-white px-4 py-2 text-xs font-semibold text-[#5d5878]"
-            >
-              Cancel
-            </button>
-          </div>
-        </section>
-      )}
-
       <section className="rounded-2xl border border-[#e7e3f3] bg-white p-5 shadow-sm">
-        <h3 className="mb-3 text-sm font-semibold text-[#16132b]">Staff Directory ({rows.length})</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#16132b]">Staff Directory ({rows.length})</h3>
+        </div>
         {loading ? (
-          <p className="py-6 text-center text-xs text-[#6b6485]">Loading users…</p>
+          <p className="py-10 text-center text-xs text-[#6b6485]">Loading users…</p>
+        ) : rows.length === 0 ? (
+          <div className="py-12 text-center">
+            <UserPlus className="mx-auto h-8 w-8 text-[#b4a8e8]" />
+            <p className="mt-2 text-sm font-semibold text-[#16132b]">No staff accounts yet</p>
+            <p className="mt-1 text-xs text-[#6b6485]">
+              Add your first nurse, doctor, receptionist, or pharmacist to get started.
+            </p>
+            {canManage && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]"
+              >
+                <UserPlus className="h-3.5 w-3.5" /> Add Staff
+              </button>
+            )}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[780px] border-collapse text-left text-xs">
@@ -603,6 +498,321 @@ export default function UsersPage({ hospital, config, activeRole, effectivePermi
           </div>
         )}
       </section>
+
+      {showAddModal && canManage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132b]/55 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!busy) setShowAddModal(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-staff-title"
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#e0dbf0] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 bg-gradient-to-br from-[#582BE8] via-[#4c24d0] to-[#341891] px-6 py-5 text-white">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
+                  <UserPlus className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 id="add-staff-title" className="text-base font-semibold">Add Staff Account</h3>
+                  <p className="text-xs text-white/80">
+                    Choose an email invite, Staff ID account, or CSV spreadsheet upload.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowAddModal(false)}
+                className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-50"
+                aria-label="Close modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[78vh] overflow-y-auto p-6">
+              <div className="mb-5 flex flex-wrap rounded-xl border border-[#e5e0f4] bg-[#faf9fd] p-1 text-xs font-medium">
+                {[
+                  { id: 'email', label: 'Invite by Email' },
+                  { id: 'staff_id', label: 'No Email (Staff ID)' },
+                  { id: 'bulk', label: 'CSV Upload' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setModalError(null);
+                      setTab(t.id as 'email' | 'staff_id' | 'bulk');
+                    }}
+                    className={`flex-1 rounded-lg px-3 py-2 transition ${
+                      tab === t.id ? 'bg-[#582BE8] text-white shadow-sm' : 'text-[#5d5878] hover:text-[#16132b]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {modalError && (
+                <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                  {modalError}
+                </div>
+              )}
+
+              {tab === 'bulk' ? (
+                <div className="space-y-4 rounded-xl border border-dashed border-[#c9bff2] bg-[#faf9fd] p-7 text-center">
+                  <Upload className="mx-auto h-8 w-8 text-[#582BE8]" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#16132b]">Upload Staff Spreadsheet (CSV)</p>
+                    <p className="mt-1 text-xs text-[#6b6485]">
+                      Columns: <code>full_name,email,phone,role,department,branch,staff_id</code>. Rows without email get Staff ID accounts.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={downloadTemplate}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#ddd5fa] bg-white px-4 py-2 text-xs font-semibold text-[#4620c4] hover:bg-[#f4f1fd]"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV template
+                    </button>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]">
+                      <Upload className="h-3.5 w-3.5" /> {busy ? 'Uploading…' : 'Choose CSV file'}
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={(e) => void handleCsvUpload(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleCreate} className="space-y-4">
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Full name *</label>
+                      <input
+                        required
+                        autoFocus
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="e.g. Sister Sara"
+                        className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                      />
+                    </div>
+
+                    {tab === 'email' ? (
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Email address *</label>
+                        <input
+                          required
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="nurse@hospital.et"
+                          className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Staff ID *</label>
+                        <input
+                          required
+                          value={staffCode}
+                          onChange={(e) => setStaffCode(e.target.value)}
+                          placeholder="e.g. NUR-014"
+                          className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 font-mono text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Phone</label>
+                      <input
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+251 9..."
+                        className="w-full rounded-xl border border-[#ddd5fa] px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Role *</label>
+                      <select
+                        value={roleId}
+                        onChange={(e) => setRoleId(e.target.value)}
+                        className="w-full rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                      >
+                        {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Department</label>
+                      <select
+                        value={departmentId}
+                        onChange={(e) => setDepartmentId(e.target.value)}
+                        className="w-full rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                      >
+                        <option value="">Unassigned</option>
+                        {depts.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Branch</label>
+                      <select
+                        value={branchId}
+                        onChange={(e) => setBranchId(e.target.value)}
+                        className="w-full rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                      >
+                        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </div>
+
+                    {tab === 'staff_id' && (
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">
+                          Temporary password (forced change at first login)
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            required
+                            minLength={8}
+                            value={tempPassword}
+                            onChange={(e) => setTempPassword(e.target.value)}
+                            className="min-w-0 flex-1 rounded-xl border border-[#ddd5fa] px-3 py-2 font-mono text-sm outline-none focus:border-[#582BE8] focus:ring-2 focus:ring-[#582BE8]/15"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setTempPassword(genPassword())}
+                            className="rounded-xl border border-[#ddd5fa] bg-[#faf9fd] px-3 py-2 text-[#4620c4] hover:bg-[#f0ecfd]"
+                            title="Generate new password"
+                          >
+                            <KeyRound className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#efecf7] pt-4">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setShowAddModal(false)}
+                      className="rounded-xl border border-[#e0dbf0] bg-white px-4 py-2 text-xs font-semibold text-[#5d5878] hover:bg-[#faf9fd] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#582BE8] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#4620C4] disabled:opacity-60"
+                    >
+                      <Mail className="h-4 w-4" />
+                      {busy
+                        ? 'Creating…'
+                        : tab === 'email'
+                          ? 'Send 7-day private invite link'
+                          : 'Create Staff ID & temp password'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editingRow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132b]/55 p-4 backdrop-blur-[2px]"
+          onClick={() => setEditingRow(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-staff-title"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[#e0dbf0] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-[#582BE8] via-[#4c24d0] to-[#341891] px-6 py-4 text-white">
+              <div>
+                <h4 id="edit-staff-title" className="text-base font-semibold">Edit {editingRow.full_name}</h4>
+                <p className="text-xs text-white/80">
+                  {editingRow.email || editingRow.staff_code}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRow(null)}
+                className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+                aria-label="Close modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-4 p-6">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Role</label>
+                <select
+                  value={editingRow.hospital_role_id}
+                  onChange={(e) => setEditingRow({ ...editingRow, hospital_role_id: e.target.value })}
+                  className="w-full rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm outline-none focus:border-[#582BE8]"
+                >
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#5d5878]">Department</label>
+                <select
+                  value={editingRow.department_id ?? ''}
+                  onChange={(e) => setEditingRow({ ...editingRow, department_id: e.target.value })}
+                  className="w-full rounded-xl border border-[#ddd5fa] bg-white px-3 py-2 text-sm outline-none focus:border-[#582BE8]"
+                >
+                  <option value="">Unassigned</option>
+                  {depts.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[#efecf7] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingRow(null)}
+                  className="rounded-xl border border-[#e0dbf0] bg-white px-4 py-2 text-xs font-semibold text-[#5d5878] hover:bg-[#faf9fd]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void rowAction(
+                      {
+                        action: 'update_member',
+                        directoryId: editingRow.id,
+                        roleId: editingRow.hospital_role_id,
+                        departmentId: editingRow.department_id || null,
+                      },
+                      `Updated ${editingRow.full_name}`,
+                    )
+                  }
+                  className="rounded-xl bg-[#582BE8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4620C4]"
+                >
+                  Save changes
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
