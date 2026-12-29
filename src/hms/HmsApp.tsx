@@ -64,7 +64,7 @@ import {
   PharmacyPage,
   ReportsPage,
 } from './HmsPages';
-import UsersPage from './UsersPage';
+import UsersPage from '../users/UsersModulePage';
 import PatientWorkspace from '../nurse/PatientWorkspace';
 import { EnterpriseComingSoonPanel } from '../nurse/ClinicalUi';
 import {

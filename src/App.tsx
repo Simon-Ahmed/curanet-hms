@@ -8,6 +8,7 @@ import OnboardingActivate from './pages/OnboardingActivate';
 import OnboardingWorkspace from './pages/OnboardingWorkspace';
 import StaffActivatePage from './pages/StaffActivatePage';
 import SetPasswordPage from './pages/SetPasswordPage';
+import StaffVerifyPage from './users/StaffVerifyPage';
 import HmsApp from './hms/HmsApp';
 
 interface AuthContextType {
@@ -93,6 +94,7 @@ export default function App() {
           <Route path="/login" element={<HospitalLogin />} />
           <Route path="/onboarding/activate" element={<OnboardingActivate />} />
           <Route path="/staff/activate" element={<StaffActivatePage />} />
+          <Route path="/verify-staff/:qrToken" element={<StaffVerifyPage />} />
           <Route
             path="/onboarding/:hospitalId"
             element={
