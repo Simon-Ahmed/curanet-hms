@@ -192,14 +192,25 @@ export default function SettingsModulePage({
     setSavingKey(key);
     setBanner(null);
     try {
-      await callSettingsAdmin({
+      const res = await callSettingsAdmin<{
+        settings?: SettingsWorkspaceData['settings'];
+        beds?: SettingsWorkspaceData['beds'];
+      }>({
         hospitalId: hospital.id,
         expectedVersion: data?.settings.version,
         reason: reason.trim() || undefined,
         ...payload,
       });
+      if (Array.isArray(res?.beds)) {
+        setData((prev) => (prev ? { ...prev, beds: res.beds!, settings: res.settings ?? prev.settings } : prev));
+      }
       setReason('');
-      setBanner({ kind: 'ok', text: successMsg });
+      setBanner({
+        kind: 'ok',
+        text: Array.isArray(res?.beds) && key === 'add_beds'
+          ? `${successMsg} (now ${res.beds.length} bed(s) total).`
+          : successMsg,
+      });
       onDone?.();
       await refresh();
       onSettingsChanged?.();
@@ -624,7 +635,14 @@ export default function SettingsModulePage({
                 </div>
 
                 <div className="rounded-[12px] border border-[#E2E8F0] bg-white p-6">
-                  <h3 className="mb-3 text-sm font-bold text-[#1E293B]">Live Bed Map (out-of-service beds appear grey)</h3>
+                  <h3 className="mb-3 text-sm font-bold text-[#1E293B]">
+                    Live Bed Map ({data.beds.length} beds · out-of-service beds appear grey)
+                  </h3>
+                  {data.beds.length === 0 ? (
+                    <div className="rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F8F9FD] p-8 text-center text-xs text-[#64748B]">
+                      No beds found yet. Add beds above (if you already added beds and still see 0, make sure the updated <code className="font-mono">settings-admin</code> function is deployed and the RLS patch migration is run).
+                    </div>
+                  ) : (
                   <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
                     {data.beds.map((b) => {
                       const isOos = b.status === 'out_of_service';
@@ -656,6 +674,7 @@ export default function SettingsModulePage({
                       );
                     })}
                   </div>
+                  )}
                 </div>
               </div>
             )}

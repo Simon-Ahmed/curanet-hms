@@ -214,6 +214,21 @@ export async function loadSettingsWorkspace(hospitalId: string): Promise<Setting
     supabase.from('lab_orders').select('id', { count: 'exact', head: true }).eq('hospital_id', hospitalId).neq('status', 'verified'),
   ]);
 
+  let bedsList = (bedsRes.data ?? []) as SettingsWorkspaceData['beds'];
+  if (bedsRes.error || bedsList.length === 0) {
+    try {
+      const serverBeds = await callSettingsAdmin<{ beds: SettingsWorkspaceData['beds'] }>({
+        action: 'list_beds',
+        hospitalId,
+      });
+      if (Array.isArray(serverBeds?.beds)) {
+        bedsList = serverBeds.beds;
+      }
+    } catch {
+      // keep direct result if server call fails
+    }
+  }
+
   return {
     settings: settingsRes.data as HospitalSettingsRow,
     branches: (brRes.data ?? []) as HospitalBranchRow[],
@@ -226,7 +241,7 @@ export async function loadSettingsWorkspace(hospitalId: string): Promise<Setting
     templates: (tmplRes.data ?? []) as HospitalTemplateRow[],
     history: (histRes.data ?? []) as SettingsHistoryRow[],
     notifications: (notifRes.data ?? []) as SystemNotificationRow[],
-    beds: (bedsRes.data ?? []) as SettingsWorkspaceData['beds'],
+    beds: bedsList,
     staff: (staffRes.data ?? []) as SettingsWorkspaceData['staff'],
     appointments: (apptRes.data ?? []) as SettingsWorkspaceData['appointments'],
     alertLimits: (limitsRes.data as Record<string, number> | null) ?? null,
