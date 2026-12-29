@@ -37,6 +37,7 @@ import type {
   StaffMember,
 } from './hmsStore';
 
+import AlertLimitsCard from '../nurse/AlertLimitsCard';
 import type {
   ModuleCatalogItem,
   ModulePermissionSet,
@@ -54,6 +55,8 @@ export interface HmsPageProps {
   effectivePermissions?: Record<string, ModulePermissionSet>;
   plan?: ModulePlanInfo;
   catalogue?: ModuleCatalogItem[];
+  currentUserId?: string;
+  currentUserName?: string;
 }
 
 function Card({
@@ -1156,7 +1159,7 @@ export function StaffRolesPage({ config, activeRole, store, updateStore }: HmsPa
   );
 }
 
-export function HospitalSettingsPage({ hospital, config }: HmsPageProps) {
+export function HospitalSettingsPage({ hospital, config, activeBranchId, activeRole, currentUserId, currentUserName }: HmsPageProps) {
   return (
     <div className="space-y-5">
       <h2 className="text-2xl font-bold text-[#16132b]">Hospital Settings</h2>
@@ -1179,6 +1182,17 @@ export function HospitalSettingsPage({ hospital, config }: HmsPageProps) {
             <div className="flex justify-between"><dt className="text-[#6b6485]">Patient App</dt><dd className="font-semibold text-[#16132b]">{config.integrations?.patientAppRequired ? 'Connected' : 'Off'}</dd></div>
           </dl>
         </Card>
+
+        {currentUserId && (
+          <AlertLimitsCard
+            actor={{
+              userId: currentUserId,
+              userName: currentUserName || activeRole?.name || 'Hospital Admin',
+              hospitalId: hospital.id,
+              branchId: activeBranchId === 'all' ? (config.organization?.branches?.[0]?.id ?? 'main') : activeBranchId,
+            }}
+          />
+        )}
       </div>
     </div>
   );

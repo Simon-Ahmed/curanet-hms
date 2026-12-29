@@ -65,6 +65,19 @@ import {
   ReportsPage,
 } from './HmsPages';
 import UsersPage from './UsersPage';
+import PatientWorkspace from '../nurse/PatientWorkspace';
+import { EnterpriseComingSoonPanel } from '../nurse/ClinicalUi';
+import {
+  NurseDashboard,
+  NurseInpatientPage,
+  NurseLabPage,
+  NursePatientsPage,
+  NursePharmacyPage,
+  NurseQueuePage,
+  NurseTriagePage,
+  NurseWorkstationPage,
+} from '../nurse/NursePages';
+import { ENTERPRISE_MODULE_IDS } from '../nurse/types';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -313,15 +326,88 @@ export default function HmsApp() {
     effectivePermissions,
     plan,
     catalogue,
+    currentUserId: user?.id ?? '',
+    currentUserName:
+      (user?.user_metadata as { full_name?: string } | undefined)?.full_name ||
+      user?.email ||
+      activeRole.name,
+  };
+
+  const patientRouteMatch = location.pathname.match(/^\/hms\/patient\/([^/]+)/);
+  const routePatientId = patientRouteMatch ? patientRouteMatch[1] : null;
+  const routePatientTab = new URLSearchParams(location.search).get('tab') ?? undefined;
+
+  const isNurseRole = ['nurse', 'registered_nurse', 'staff_nurse', 'ward_nurse', 'triage_nurse', 'midwife'].includes(
+    activeRole.id.toLowerCase(),
+  );
+
+  const clinicalActor = {
+    userId: user?.id ?? '',
+    userName: pageProps.currentUserName,
+    hospitalId: hospital.id,
+    branchId: activeBranchId === 'all' ? (branches[0]?.id ?? 'main') : activeBranchId,
+  };
+
+  const nurseLocations: Array<{ type: 'ward' | 'clinic'; name: string }> = [
+    ...(config.services?.details?.inpatient?.wards ?? []).map((w) => ({ type: 'ward' as const, name: w.name })),
+    ...(config.organization?.departments ?? []).map((d) => ({ type: 'clinic' as const, name: d.name })),
+  ];
+  if (nurseLocations.length === 0) {
+    nurseLocations.push({ type: 'ward', name: 'Medical Ward A' }, { type: 'clinic', name: 'Outpatient Clinic' });
+  }
+
+  const openPatient = (patientId: string, tab?: string) => {
+    setMobileOpen(false);
+    navigate(`/hms/patient/${patientId}${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`);
   };
 
   const renderMain = () => {
+    if (routePatientId) {
+      return (
+        <PatientWorkspace
+          actor={clinicalActor}
+          patientId={routePatientId}
+          initialTab={routePatientTab}
+          effectivePermissions={effectivePermissions}
+          onBack={() => navigate(-1)}
+        />
+      );
+    }
     if (!modDef || !allowedByPlan || !enabledByHospital) {
       return <NoAccessView moduleId={activeModuleId} reason="disabled" />;
     }
     if (!allowedByRole) {
       return <NoAccessView moduleId={activeModuleId} reason="role" />;
     }
+
+    if (isNurseRole) {
+      switch (activeModuleId) {
+        case 'overview':
+          return <NurseDashboard actor={clinicalActor} locations={nurseLocations} effectivePermissions={effectivePermissions} onOpenPatient={openPatient} />;
+        case 'patient_registration':
+        case 'medical_records':
+        case 'outpatient':
+          return <NursePatientsPage actor={clinicalActor} onOpenPatient={openPatient} />;
+        case 'appointments':
+          return <NurseQueuePage actor={clinicalActor} effectivePermissions={effectivePermissions} onOpenPatient={openPatient} />;
+        case 'triage':
+          return <NurseTriagePage actor={clinicalActor} onOpenPatient={openPatient} />;
+        case 'inpatient':
+          return <NurseInpatientPage actor={clinicalActor} onOpenPatient={openPatient} />;
+        case 'nursing':
+          return <NurseWorkstationPage actor={clinicalActor} locations={nurseLocations} onOpenPatient={openPatient} />;
+        case 'laboratory':
+          return <NurseLabPage actor={clinicalActor} onOpenPatient={openPatient} />;
+        case 'pharmacy':
+          return <NursePharmacyPage actor={clinicalActor} onOpenPatient={openPatient} />;
+        default:
+          if (ENTERPRISE_MODULE_IDS.has(activeModuleId)) {
+            return <EnterpriseComingSoonPanel singleModuleId={activeModuleId} />;
+          }
+          break;
+      }
+    }
+
     switch (activeModuleId) {
       case 'overview':
         return <DashboardPage {...pageProps} />;
@@ -350,6 +436,9 @@ export default function HmsApp() {
       case 'settings':
         return <HospitalSettingsPage {...pageProps} />;
       default:
+        if (ENTERPRISE_MODULE_IDS.has(activeModuleId)) {
+          return <EnterpriseComingSoonPanel singleModuleId={activeModuleId} />;
+        }
         return <GenericClinicalModulePage {...pageProps} moduleId={activeModuleId} />;
     }
   };
