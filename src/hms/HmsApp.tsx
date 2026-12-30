@@ -50,7 +50,6 @@ import type {
 import { loadHmsStore, saveHmsStore, type HmsStoreData } from './hmsStore';
 import {
   AppointmentsQueuePage,
-  ApprovalsPage,
   BillingPage,
   DashboardPage,
   GenericClinicalModulePage,
@@ -67,6 +66,7 @@ import {
 import UsersPage from '../users/UsersModulePage';
 import RolesModulePage from '../roles/RolesModulePage';
 import SettingsModulePage from '../settings/SettingsModulePage';
+import ApprovalsModulePage from '../approvals/ApprovalsModulePage';
 import { loadMyGranularPermissions } from '../roles/rolesApi';
 import {
   computeEffectiveGranularPermissions,
@@ -714,7 +714,7 @@ export default function HmsApp() {
       case 'inventory':
         return <InventoryPage {...pageProps} />;
       case 'workflows':
-        return <ApprovalsPage {...pageProps} />;
+        return <ApprovalsModulePage {...pageProps} />;
       case 'reports':
         return <ReportsPage {...pageProps} />;
       case 'staff_roles':
