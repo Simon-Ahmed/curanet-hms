@@ -1,4 +1,4 @@
-export type AppLinkStatus = 'not_linked' | 'requested' | 'linked';
+export type AppLinkStatus = 'not_linked' | 'requested' | 'invited' | 'pending_accept' | 'sync_pending' | 'linked' | 'rejected';
 export type PatientRecordStatus = 'active' | 'admitted' | 'discharged' | 'merged' | 'deceased' | 'deactivated';
 export type RegistrationRoute = 'reception' | 'app' | 'existing_link' | 'emergency' | 'newborn';
 export type PayerType = 'self' | 'community' | 'social' | 'private' | 'company';
@@ -56,7 +56,7 @@ export interface LinkRequestRow {
   id: string;
   hospital_id: string;
   patient_account_id: string;
-  request_kind: 'new_registration' | 'link_existing' | 'correction';
+  request_kind: 'new_registration' | 'link_existing' | 'correction' | 'profile_update';
   submitted_details: Record<string, unknown>;
   status: 'waiting' | 'more_info' | 'linked' | 'rejected' | 'cancelled';
   staff_message: string;
@@ -95,8 +95,11 @@ export interface PatientMergeRow {
 export const MODULE6_COLORS = {
   primary: '#582BE8',
   linked: '#15803D',
+  active: '#15803D',
   requested: '#1D4ED8',
+  invited: '#1D4ED8',
   unverified: '#C2410C',
+  syncPending: '#C2410C',
   duplicate: '#C2410C',
   rejected: '#DC2626',
   emergency: '#DC2626',
@@ -104,15 +107,19 @@ export const MODULE6_COLORS = {
 } as const;
 
 export const APP_STATUS_META: Record<AppLinkStatus, { label: string; color: string; bg: string; border: string }> = {
-  linked: { label: 'Linked', color: MODULE6_COLORS.linked, bg: '#F0FDF4', border: '#BBF7D0' },
+  linked: { label: 'Active', color: MODULE6_COLORS.active, bg: '#F0FDF4', border: '#BBF7D0' },
   requested: { label: 'Requested', color: MODULE6_COLORS.requested, bg: '#EFF6FF', border: '#BFDBFE' },
-  not_linked: { label: 'Not linked', color: MODULE6_COLORS.notLinked, bg: '#F1F5F9', border: '#CBD5E1' },
+  invited: { label: 'Invited', color: MODULE6_COLORS.invited, bg: '#EFF6FF', border: '#BFDBFE' },
+  pending_accept: { label: 'Invited', color: MODULE6_COLORS.invited, bg: '#EFF6FF', border: '#BFDBFE' },
+  sync_pending: { label: 'Sync pending', color: MODULE6_COLORS.syncPending, bg: '#FFF7ED', border: '#FED7AA' },
+  rejected: { label: 'Rejected', color: MODULE6_COLORS.rejected, bg: '#FEF2F2', border: '#FECACA' },
+  not_linked: { label: 'No account', color: MODULE6_COLORS.notLinked, bg: '#F1F5F9', border: '#CBD5E1' },
 };
 
 export const REQUEST_STATUS_META: Record<LinkRequestRow['status'], { label: string; color: string; bg: string; border: string }> = {
-  waiting: { label: 'Waiting', color: MODULE6_COLORS.requested, bg: '#EFF6FF', border: '#BFDBFE' },
-  more_info: { label: 'More info needed', color: MODULE6_COLORS.unverified, bg: '#FFF7ED', border: '#FED7AA' },
-  linked: { label: 'Linked', color: MODULE6_COLORS.linked, bg: '#F0FDF4', border: '#BBF7D0' },
+  waiting: { label: 'Requested', color: MODULE6_COLORS.requested, bg: '#EFF6FF', border: '#BFDBFE' },
+  more_info: { label: 'Unverified', color: MODULE6_COLORS.unverified, bg: '#FFF7ED', border: '#FED7AA' },
+  linked: { label: 'Active', color: MODULE6_COLORS.active, bg: '#F0FDF4', border: '#BBF7D0' },
   rejected: { label: 'Rejected', color: MODULE6_COLORS.rejected, bg: '#FEF2F2', border: '#FECACA' },
   cancelled: { label: 'Cancelled', color: MODULE6_COLORS.notLinked, bg: '#F1F5F9', border: '#CBD5E1' },
 };

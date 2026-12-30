@@ -14,14 +14,23 @@ import {
 
 // 1. Exact Section 6 colours
 assert.equal(MODULE6_COLORS.primary, '#582BE8');
-assert.equal(MODULE6_COLORS.linked, '#15803D');
+assert.equal(MODULE6_COLORS.active, '#15803D');
 assert.equal(MODULE6_COLORS.requested, '#1D4ED8');
+assert.equal(MODULE6_COLORS.invited, '#1D4ED8');
 assert.equal(MODULE6_COLORS.unverified, '#C2410C');
+assert.equal(MODULE6_COLORS.syncPending, '#C2410C');
 assert.equal(MODULE6_COLORS.rejected, '#DC2626');
 assert.equal(MODULE6_COLORS.emergency, '#DC2626');
 assert.equal(MODULE6_COLORS.notLinked, '#64748B');
+assert.equal(APP_STATUS_META.linked.label, 'Active');
 assert.equal(APP_STATUS_META.linked.color, '#15803D');
-assert.equal(APP_STATUS_META.requested.color, '#1D4ED8');
+assert.equal(APP_STATUS_META.invited.label, 'Invited');
+assert.equal(APP_STATUS_META.invited.color, '#1D4ED8');
+assert.equal(APP_STATUS_META.requested.label, 'Requested');
+assert.equal(APP_STATUS_META.sync_pending.label, 'Sync pending');
+assert.equal(APP_STATUS_META.sync_pending.color, '#C2410C');
+assert.equal(APP_STATUS_META.rejected.label, 'Rejected');
+assert.equal(APP_STATUS_META.not_linked.label, 'No account');
 assert.equal(APP_STATUS_META.not_linked.color, '#64748B');
 
 // 2. Fayda FIN (12 digits optional)

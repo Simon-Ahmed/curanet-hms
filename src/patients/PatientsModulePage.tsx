@@ -4,6 +4,7 @@ import {
   Baby,
   CalendarPlus,
   CheckCircle2,
+  Eye,
   GitMerge,
   Link2,
   Printer,
@@ -18,8 +19,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { HmsPageProps } from '../hms/HmsPages';
+import PatientDetailDrawer from './PatientDetailDrawer';
 import PatientRegistrationModal from './PatientRegistrationModal';
 import {
+  applyProfileUpdateRequest,
   approveNewPatientFromApp,
   linkExistingPatientAccount,
   loadPatientsWorkspace,
@@ -97,6 +100,8 @@ export default function PatientsModulePage({
   const [qrCodeInput, setQrCodeInput] = useState('');
   const [deceasedTarget, setDeceasedTarget] = useState<PatientRecordM6 | null>(null);
   const [deceasedReason, setDeceasedReason] = useState('');
+  const [detailPatient, setDetailPatient] = useState<PatientRecordM6 | null>(null);
+  const [syncPending, setSyncPending] = useState<{ message: string; retry: () => void } | null>(null);
 
   const showNotice = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -111,6 +116,7 @@ export default function PatientsModulePage({
       setPatients(data.patients);
       setRequests(data.requests);
       setMerges(data.merges);
+      setSyncPending(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Couldn\'t load patient records.');
     } finally {
@@ -128,7 +134,6 @@ export default function PatientsModulePage({
       .channel(`m6-patients-${hospital.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clinical_patients', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'link_requests', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'patient_links', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
       .subscribe();
     return () => { void supabase.removeChannel(ch); };
   }, [hospital.id, load]);
@@ -236,6 +241,18 @@ export default function PatientsModulePage({
           Couldn&apos;t load patients: {error}
         </div>
       )}
+      {syncPending && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-4 py-3 text-xs font-semibold text-[#C2410C]">
+          <span>Sync pending — {syncPending.message}</span>
+          <button
+            type="button"
+            onClick={() => { setSyncPending(null); syncPending.retry(); }}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#C2410C] px-3 py-1 text-white"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        </div>
+      )}
 
       {/* Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-2 shadow-sm">
@@ -336,6 +353,9 @@ export default function PatientsModulePage({
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
                           <div className="inline-flex items-center gap-1">
+                            <button type="button" onClick={() => setDetailPatient(p)} title="View / Edit patient" className="rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-medium text-[#1E293B]">
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
                             {p.status !== 'deceased' && p.status !== 'merged' && (
                               <button type="button" onClick={() => onSelectModule('appointments')} title="New visit" className="rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-medium text-[#582BE8]">
                                 <CalendarPlus className="h-3.5 w-3.5" />
@@ -400,14 +420,37 @@ export default function PatientsModulePage({
                     {r.rejection_reason && <p className="mt-1 text-[#DC2626]">Rejected: {r.rejection_reason}</p>}
                   </div>
                   {canVerifyApp && ['waiting', 'more_info'].includes(r.status) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void openVerify(r)}
-                      className="rounded-xl bg-[#582BE8] px-4 py-2 font-semibold text-white hover:bg-[#4419C6]"
-                    >
-                      Verify request
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {r.request_kind === 'profile_update' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await applyProfileUpdateRequest(hospital.id, r.id);
+                              showNotice('ok', 'Accepted patient contact update and synced app card.');
+                              await load();
+                            } catch (err) {
+                              const msg = err instanceof Error ? err.message : 'Update failed.';
+                              setSyncPending({ message: msg, retry: () => void load() });
+                              showNotice('err', msg);
+                            } finally { setBusy(false); }
+                          }}
+                          className="rounded-xl bg-[#15803D] px-4 py-2 font-semibold text-white"
+                        >
+                          Accept update
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void openVerify(r)}
+                        className="rounded-xl bg-[#582BE8] px-4 py-2 font-semibold text-white hover:bg-[#4419C6]"
+                      >
+                        Verify request
+                      </button>
+                    </div>
                   )}
                 </div>
               );
@@ -743,6 +786,22 @@ export default function PatientsModulePage({
             </div>
           </div>
         </div>
+      )}
+      {detailPatient && (
+        <PatientDetailDrawer
+          hospitalId={hospital.id}
+          patient={detailPatient}
+          canEdit={canRegister}
+          canVerifyApp={canVerifyApp}
+          canDeactivate={canMarkDeceased}
+          onClose={() => setDetailPatient(null)}
+          onPrintCard={(pt) => void handlePrint(pt, 'card')}
+          onRequestUnlink={(pt) => { setUnlinkTarget(pt); setUnlinkReason(''); }}
+          onRequestDeceased={(pt) => { setDeceasedTarget(pt); setDeceasedReason(''); }}
+          onRegisterNewborn={(pt) => { setDetailPatient(null); setRegModal({ mode: 'newborn', mother: pt }); }}
+          onUpdated={(msg) => { showNotice('ok', msg); void load(); }}
+          onSyncError={(msg, retryFn) => { setSyncPending({ message: msg, retry: retryFn }); showNotice('err', `Sync pending: ${msg}`); }}
+        />
       )}
     </div>
   );

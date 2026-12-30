@@ -172,3 +172,51 @@ export async function markPatientDeceased(hospitalId: string, patientId: string,
     reason,
   });
 }
+
+export async function deactivatePatientRecord(hospitalId: string, patientId: string, reason: string) {
+  return callPatientAdmin<{ patient: PatientRecordM6 }>({
+    action: 'deactivate_patient',
+    hospitalId,
+    patientId,
+    reason,
+  });
+}
+
+export async function updatePatientDetails(hospitalId: string, patientId: string, patch: Record<string, unknown>) {
+  return callPatientAdmin<{ patient: PatientRecordM6 }>({
+    action: 'update_patient',
+    hospitalId,
+    patientId,
+    ...patch,
+  });
+}
+
+export async function logPatientView(hospitalId: string, patientId: string) {
+  return callPatientAdmin({ action: 'log_patient_view', hospitalId, patientId }).catch(() => undefined);
+}
+
+export async function sendActivationCode(hospitalId: string, patientId: string, phone?: string) {
+  return callPatientAdmin<{ code: string; expiresAt: string; mrn: string; note: string }>({
+    action: 'send_activation_code',
+    hospitalId,
+    patientId,
+    phone,
+  });
+}
+
+export async function proposePatientLink(hospitalId: string, patientId: string, faydaFin: string) {
+  return callPatientAdmin<{ proposed: boolean }>({
+    action: 'propose_patient_link',
+    hospitalId,
+    patientId,
+    faydaFin,
+  });
+}
+
+export async function applyProfileUpdateRequest(hospitalId: string, requestId: string) {
+  return callPatientAdmin<{ applied: boolean; patient: PatientRecordM6 }>({
+    action: 'apply_update_request',
+    hospitalId,
+    requestId,
+  });
+}
