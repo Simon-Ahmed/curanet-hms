@@ -101,13 +101,11 @@ export function detectAllergyConflict(medicationName: string, allergies: Patient
   return null;
 }
 
-export async function ensureStarterData(hospitalId: string, branchId: string): Promise<void> {
-  const { error } = await supabase.rpc('ensure_clinical_starter_data', {
-    p_hospital_id: hospitalId,
-    p_branch_id: branchId || 'main',
-  });
-  // Softly ignore if migration hasn't been executed yet; callers show clear error message.
-  if (error) throw new Error(error.message);
+export async function ensureStarterData(hospitalId: string, _branchId: string): Promise<void> {
+  // Sample patients/appointments are no longer auto-seeded. Only ensure default alert limits exist.
+  await supabase
+    .from('hospital_alert_limits')
+    .upsert({ hospital_id: hospitalId, updated_by_name: 'Hospital Default' }, { onConflict: 'hospital_id', ignoreDuplicates: true });
 }
 
 export async function fetchAlertLimits(hospitalId: string): Promise<HospitalAlertLimits | null> {

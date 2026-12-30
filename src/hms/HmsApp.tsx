@@ -49,8 +49,6 @@ import type {
 } from '../lib/onboarding/types';
 import { loadHmsStore, saveHmsStore, type HmsStoreData } from './hmsStore';
 import {
-  AppointmentsQueuePage,
-  BillingPage,
   DashboardPage,
   GenericClinicalModulePage,
   ImagingPage,
@@ -59,10 +57,14 @@ import {
   LaboratoryPage,
   MissingConfigBanner,
   NoAccessView,
-  PatientsPage,
   PharmacyPage,
   ReportsPage,
 } from './HmsPages';
+import {
+  LiveAppointmentsPage,
+  LiveBillingPage,
+  LivePatientsPage,
+} from '../core/CoreLivePages';
 import UsersPage from '../users/UsersModulePage';
 import RolesModulePage from '../roles/RolesModulePage';
 import SettingsModulePage from '../settings/SettingsModulePage';
@@ -797,9 +799,9 @@ export default function HmsApp() {
       case 'overview':
         return <DashboardPage {...pageProps} />;
       case 'patient_registration':
-        return <PatientsPage {...pageProps} />;
+        return <LivePatientsPage {...pageProps} />;
       case 'appointments':
-        return <AppointmentsQueuePage {...pageProps} />;
+        return <LiveAppointmentsPage {...pageProps} />;
       case 'laboratory':
         return <LaboratoryPage {...pageProps} />;
       case 'imaging':
@@ -809,7 +811,7 @@ export default function HmsApp() {
       case 'inpatient':
         return <InpatientPage {...pageProps} />;
       case 'billing':
-        return <BillingPage {...pageProps} />;
+        return <LiveBillingPage {...pageProps} />;
       case 'inventory':
         return <InventoryPage {...pageProps} />;
       case 'workflows':

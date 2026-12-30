@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,6 +8,8 @@ import {
   Search,
   UserPlus,
 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { loadLiveOverviewCounts, type LiveAppointmentView } from '../core/coreApi';
 import type {
   OnboardingConfiguration,
   OnboardingHospital,
@@ -140,16 +142,41 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
   const enabled = getEnabledServiceSet(config);
   const branches = config.organization?.branches ?? [];
   const activeBranch = branches.find((b) => b.id === activeBranchId);
-  const inBranch = <T extends { branchId: string }>(items: T[]) =>
-    activeBranchId === 'all' ? items : items.filter((i) => i.branchId === activeBranchId);
+  const [live, setLive] = useState<{
+    totalPatients: number;
+    admittedPatients: number;
+    appointments: LiveAppointmentView[];
+    waitingCount: number;
+    unpaidCount: number;
+    unpaidTotal: number;
+    pendingApprovals: number;
+  }>({
+    totalPatients: 0,
+    admittedPatients: 0,
+    appointments: [],
+    waitingCount: 0,
+    unpaidCount: 0,
+    unpaidTotal: 0,
+    pendingApprovals: 0,
+  });
 
-  const patients = inBranch(store.patients);
-  const appointments = inBranch(store.appointments);
-  const waitingCount = appointments.filter((a) => a.queueStatus === 'Waiting' || a.queueStatus === 'Triage').length;
+  useEffect(() => {
+    const refresh = () => {
+      void loadLiveOverviewCounts(hospital.id, activeBranchId).then(setLive).catch(() => undefined);
+    };
+    refresh();
+    const ch = supabase
+      .channel(`dash-live-${hospital.id}-${activeBranchId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clinical_patients', filter: `hospital_id=eq.${hospital.id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clinical_appointments', filter: `hospital_id=eq.${hospital.id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'billing_invoices', filter: `hospital_id=eq.${hospital.id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_requests', filter: `hospital_id=eq.${hospital.id}` }, refresh)
+      .subscribe();
+    return () => { void supabase.removeChannel(ch); };
+  }, [activeBranchId, hospital.id]);
+
   const pendingLabs = store.labOrders.filter((l) => l.status !== 'Released').length;
   const pendingRx = store.prescriptions.filter((r) => r.status === 'Pending').length;
-  const pendingInvoices = store.invoices.filter((i) => i.status !== 'Paid');
-  const pendingApprovals = store.approvals.filter((a) => a.stage === 'pending_review' || a.stage === 'pending_approval').length;
   const totalBeds = getTotalBeds(config);
   const occupiedBeds = Object.values(store.wardOccupancy).reduce((a, b) => a + b, 0);
   const lowStock = store.stock.filter((s) => s.qty <= s.reorderLevel).length;
@@ -197,10 +224,10 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {canSee('patient_registration') && (
-          <Kpi label="Registered Patients" value={patients.length} hint={`${patients.filter((p) => p.status === 'Admitted').length} currently admitted`} />
+          <Kpi label="Registered Patients" value={live.totalPatients} hint={`${live.admittedPatients} currently admitted`} />
         )}
         {canSee('appointments') && (
-          <Kpi label="Waiting in Queue" value={waitingCount} hint={`${appointments.length} scheduled today`} />
+          <Kpi label="Waiting in Queue" value={live.waitingCount} hint={`${live.appointments.length} total scheduled`} />
         )}
         {canSee('inpatient') && (
           <Kpi label="Inpatient Beds" value={`${occupiedBeds} / ${totalBeds}`} hint="Occupied across active wards" />
@@ -214,14 +241,14 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
         {canSee('billing') && (
           <Kpi
             label="Outstanding Bills"
-            value={`${currency} ${pendingInvoices.reduce((s, i) => s + i.total, 0).toLocaleString()}`}
-            hint={`${pendingInvoices.length} unpaid invoice(s)`}
+            value={`${currency} ${live.unpaidTotal.toLocaleString()}`}
+            hint={`${live.unpaidCount} unpaid invoice(s)`}
           />
         )}
         {canSee('inventory') && (
           <Kpi label="Low Stock Alerts" value={lowStock} hint={`${store.stock.length} tracked items`} />
         )}
-        <Kpi label="Pending Approvals" value={pendingApprovals} hint="Items waiting in Approvals" />
+        <Kpi label="Pending Approvals" value={live.pendingApprovals} hint="Items waiting in Approvals" />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -236,17 +263,21 @@ export function DashboardPage({ hospital, config, activeBranchId, activeRole, st
             }
           >
             <div className="space-y-2.5">
-              {appointments.slice(0, 4).map((apt) => (
-                <div key={apt.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#f0ecf8] bg-[#faf9fd] px-3 py-2.5 text-xs">
-                  <div>
-                    <p className="font-semibold text-[#16132b]">{apt.patientName}</p>
-                    <p className="text-[#6b6485]">{apt.department} · {apt.time}</p>
+              {live.appointments.length === 0 ? (
+                <p className="text-xs text-[#6b6485]">No patients queued yet.</p>
+              ) : (
+                live.appointments.slice(0, 4).map((apt) => (
+                  <div key={apt.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#f0ecf8] bg-[#faf9fd] px-3 py-2.5 text-xs">
+                    <div>
+                      <p className="font-semibold text-[#16132b]">{apt.patient?.full_name ?? 'Patient'}</p>
+                      <p className="text-[#6b6485]">{apt.department} · {apt.appointment_date} {apt.scheduled_time}</p>
+                    </div>
+                    <Badge tone={apt.status === 'with_doctor' ? 'green' : apt.status === 'called' ? 'amber' : 'purple'}>
+                      {apt.status.replace(/_/g, ' ')}
+                    </Badge>
                   </div>
-                  <Badge tone={apt.queueStatus === 'In Care' ? 'green' : apt.queueStatus === 'Triage' ? 'amber' : 'purple'}>
-                    {apt.queueStatus}
-                  </Badge>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </Card>
         )}
@@ -1019,18 +1050,30 @@ export function ApprovalsPage({ config, activeRole, store, updateStore }: HmsPag
   );
 }
 
-export function ReportsPage({ config, activeRole, store }: HmsPageProps) {
+export function ReportsPage({ hospital, config, activeBranchId, activeRole, store }: HmsPageProps) {
   const canExport = hasCap(activeRole, 'exportData');
   const currency = config.finance?.currency ?? 'ETB';
-  const paidRevenue = store.invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0);
+  const [live, setLive] = useState({ totalPatients: 0, totalAppointments: 0, paidRevenue: 0 });
+
+  useEffect(() => {
+    void loadLiveOverviewCounts(hospital.id, activeBranchId)
+      .then((res) =>
+        setLive({
+          totalPatients: res.totalPatients,
+          totalAppointments: res.appointments.length,
+          paidRevenue: res.paidRevenue,
+        }),
+      )
+      .catch(() => undefined);
+  }, [activeBranchId, hospital.id]);
 
   const exportCsv = () => {
     const rows = [
       ['Metric', 'Value'],
-      ['Patients', String(store.patients.length)],
-      ['Appointments', String(store.appointments.length)],
+      ['Patients', String(live.totalPatients)],
+      ['Appointments', String(live.totalAppointments)],
       ['Lab Orders', String(store.labOrders.length)],
-      ['Paid Revenue', `${currency} ${paidRevenue}`],
+      ['Paid Revenue', `${currency} ${live.paidRevenue}`],
     ];
     const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -1052,10 +1095,10 @@ export function ReportsPage({ config, activeRole, store }: HmsPageProps) {
         )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Patients" value={store.patients.length} />
-        <Kpi label="Visits / Queue" value={store.appointments.length} />
+        <Kpi label="Patients" value={live.totalPatients} />
+        <Kpi label="Visits / Queue" value={live.totalAppointments} />
         <Kpi label="Diagnostic Orders" value={store.labOrders.length + store.imagingOrders.length} />
-        <Kpi label="Collected Revenue" value={`${currency} ${paidRevenue.toLocaleString()}`} />
+        <Kpi label="Collected Revenue" value={`${currency} ${live.paidRevenue.toLocaleString()}`} />
       </div>
     </div>
   );
