@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -67,6 +67,9 @@ import UsersPage from '../users/UsersModulePage';
 import RolesModulePage from '../roles/RolesModulePage';
 import SettingsModulePage from '../settings/SettingsModulePage';
 import ApprovalsModulePage from '../approvals/ApprovalsModulePage';
+import AuditLogModulePage from '../audit/AuditLogModulePage';
+import { MyProfileSignInModal } from '../audit/MySignInHistoryCard';
+import { callAuditAdmin, queueOfflineAuditEvent } from '../audit/auditApi';
 import { loadMyGranularPermissions } from '../roles/rolesApi';
 import {
   computeEffectiveGranularPermissions,
@@ -153,6 +156,8 @@ export default function HmsApp() {
     assignments: StaffRoleAssignment[];
   } | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [showMySignIns, setShowMySignIns] = useState(false);
+  const loggedBlockedRef = useRef<Set<string>>(new Set());
 
   const activeModuleId = useMemo(() => {
     const cleaned = location.pathname.replace(/^\/hms\/?/, '').split('/')[0];
@@ -274,6 +279,21 @@ export default function HmsApp() {
       setStore(loadHmsStore(hosp.id, ver.configuration));
       // Keep last_login_at authoritative & flip Invited -> Active on server
       void supabase.rpc('sync_my_last_login');
+      const loginKey = `curanet_login_audited_${hosp.id}_${userId}`;
+      if (!sessionStorage.getItem(loginKey)) {
+        sessionStorage.setItem(loginKey, '1');
+        const evPayload = {
+          eventAction: 'SIGN_IN_SUCCESS',
+          moduleId: 'auth',
+          recordType: 'session',
+          result: 'success',
+          severity: 'info',
+          clientEventId: `login:${hosp.id}:${userId}:${new Date().toISOString().slice(0, 13)}`,
+        };
+        void callAuditAdmin({ action: 'log_client_event', hospitalId: hosp.id, ...evPayload }).catch(() => {
+          queueOfflineAuditEvent(evPayload);
+        });
+      }
       setLoading(false);
     })();
 
@@ -453,6 +473,51 @@ export default function HmsApp() {
     () => catalogue.filter((m) => Boolean(effectivePermissions[m.id]?.view)),
     [catalogue, effectivePermissions],
   );
+
+  // Record blocked direct-URL access attempts once per path (e.g. Nurse visiting /hms/diagnose)
+  useEffect(() => {
+    if (loading || !hospital || !activeRole || activeModuleId === 'overview') return;
+    if (location.pathname.startsWith('/hms/patient/')) return;
+    const isRestrictedClinical = activeModuleId === 'diagnose' || activeModuleId === 'prescribe';
+    let blockedReason: string | null = null;
+    if (isRestrictedClinical) {
+      const neededPerm = activeModuleId === 'diagnose' ? 'medical_records.diagnose' : 'medical_records.prescribe';
+      const allowed = granularComputed
+        ? granularComputed.allowedPermissionIds.has(neededPerm)
+        : activeRole.id.toLowerCase() === 'doctor';
+      if (!allowed) blockedReason = `Direct URL blocked: role lacks ${neededPerm}`;
+    } else {
+      const mod = catalogue.find((m) => m.id === activeModuleId);
+      const allowedByPlanCheck = mod
+        ? mod.is_core || (mod.status === 'ready' && plan.allowed_module_ids.includes(mod.id))
+        : false;
+      const enabledByHospCheck = mod
+        ? mod.is_core || (allowedByPlanCheck && (config?.services?.selected ?? []).includes(mod.id))
+        : false;
+      const allowedByRoleCheck = Boolean(effectivePermissions[activeModuleId]?.view);
+      if (!mod || !allowedByPlanCheck || !enabledByHospCheck) {
+        blockedReason = `Direct URL blocked: module ${activeModuleId} is disabled or outside plan`;
+      } else if (!allowedByRoleCheck) {
+        blockedReason = `Direct URL blocked: role ${activeRole.id} lacks view access to ${activeModuleId}`;
+      }
+    }
+    if (!blockedReason) return;
+    const key = `${hospital.id}:${activeModuleId}`;
+    if (loggedBlockedRef.current.has(key)) return;
+    loggedBlockedRef.current.add(key);
+    const evPayload = {
+      eventAction: 'ACCESS_BLOCKED',
+      moduleId: activeModuleId,
+      recordType: 'route',
+      recordId: location.pathname,
+      reason: blockedReason,
+      result: 'blocked',
+      severity: 'critical',
+    };
+    void callAuditAdmin({ action: 'log_client_event', hospitalId: hospital.id, ...evPayload }).catch(() => {
+      queueOfflineAuditEvent(evPayload);
+    });
+  }, [activeModuleId, activeRole, catalogue, config?.services?.selected, effectivePermissions, granularComputed, hospital, loading, location.pathname, plan.allowed_module_ids]);
 
   const selectModule = (id: string) => {
     setMobileOpen(false);
@@ -723,6 +788,8 @@ export default function HmsApp() {
         return <RolesModulePage {...pageProps} />;
       case 'settings':
         return <SettingsModulePage {...pageProps} onSettingsChanged={reloadBranding} />;
+      case 'audit_log':
+        return <AuditLogModulePage {...pageProps} />;
       default:
         if (ENTERPRISE_MODULE_IDS.has(activeModuleId)) {
           return <EnterpriseComingSoonPanel singleModuleId={activeModuleId} />;
@@ -795,8 +862,30 @@ export default function HmsApp() {
         <p className="mt-0.5 text-[10px] text-[#c4b5fd]">{activeRole.name} · {plan.name}</p>
         <button
           type="button"
-          onClick={() => void logout().then(() => navigate('/login'))}
-          className="mt-2.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+          onClick={() => {
+            setMobileOpen(false);
+            setShowMySignIns(true);
+          }}
+          className="mt-2.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-white/80 transition hover:bg-white/[0.08] hover:text-white"
+        >
+          <ShieldCheck className="h-3.5 w-3.5" /> My sign-in history
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const outPayload = {
+              eventAction: 'SIGN_OUT',
+              moduleId: 'auth',
+              recordType: 'session',
+              result: 'success',
+              severity: 'info',
+            };
+            sessionStorage.removeItem(`curanet_login_audited_${hospital.id}_${userId}`);
+            void callAuditAdmin({ action: 'log_client_event', hospitalId: hospital.id, ...outPayload })
+              .catch(() => { queueOfflineAuditEvent(outPayload); })
+              .finally(() => { void logout().then(() => navigate('/login')); });
+          }}
+          className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
         >
           <LogOut className="h-3.5 w-3.5" /> Sign out
         </button>
@@ -857,6 +946,18 @@ export default function HmsApp() {
           {renderMain()}
         </main>
       </div>
+
+      {showMySignIns && (
+        <MyProfileSignInModal
+          hospitalId={hospital.id}
+          hospitalName={hospitalName}
+          userId={user?.id ?? ''}
+          userName={pageProps.currentUserName}
+          userEmail={user?.email ?? ''}
+          roleName={activeRole.name}
+          onClose={() => setShowMySignIns(false)}
+        />
+      )}
     </div>
   );
 }
