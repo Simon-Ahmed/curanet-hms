@@ -216,6 +216,18 @@ export default function HmsApp() {
       }
 
       const matchedMem = memberships.find((m) => m.hospital_id === hosp.id) ?? memberships[0];
+      const { data: dirStatusRow } = await supabase
+        .from('hospital_staff_directory')
+        .select('status')
+        .eq('hospital_id', hosp.id)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (dirStatusRow && ['suspended', 'deactivated', 'cancelled'].includes(String(dirStatusRow.status))) {
+        setError('Your hospital account has been suspended or deactivated. Contact your hospital administrator.');
+        void logout();
+        setLoading(false);
+        return;
+      }
       const [verRes, entitlement, liveGranular, settingsRes, brRes, depRes] = await Promise.all([
         supabase
           .from('onboarding_configuration_versions')
@@ -370,11 +382,33 @@ export default function HmsApp() {
         { event: '*', schema: 'public', table: 'hospital_departments', filter: `hospital_id=eq.${hospitalId}` },
         () => { reloadBranding(); },
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'institution_memberships', filter: `user_id=eq.${userId}` },
+        (payload) => {
+          const row = payload.new as { hospital_id?: string; status?: string } | undefined;
+          if (!row || (row.hospital_id === hospitalId && row.status && row.status !== 'active')) {
+            setError('Your hospital account has been suspended or deactivated. Contact your hospital administrator.');
+            void logout().then(() => navigate('/login', { replace: true }));
+          }
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospital_staff_directory', filter: `hospital_id=eq.${hospitalId}` },
+        (payload) => {
+          const row = payload.new as { user_id?: string; status?: string } | undefined;
+          if (row?.user_id === userId && row.status && ['suspended', 'deactivated', 'cancelled'].includes(row.status)) {
+            setError('Your hospital account has been suspended or deactivated. Contact your hospital administrator.');
+            void logout().then(() => navigate('/login', { replace: true }));
+          }
+        },
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [hospitalId, userId]);
+  }, [hospitalId, logout, navigate, userId]);
 
   // Automatic expiry tick so temporary access vanishes without anyone acting
   useEffect(() => {

@@ -230,6 +230,14 @@ export default function RoleWizardModal({
       setAutoNote('This action is permanently blocked and cannot be granted to any role.');
       return;
     }
+    if (
+      nextChecked &&
+      !draft.licenceRequired &&
+      (perm.id === 'medical_records.diagnose' || perm.id === 'medical_records.prescribe')
+    ) {
+      setAutoNote('Diagnose and Prescribe require a role with a clinical licence. Turn on "Licence required" in Step 1 first.');
+      return;
+    }
     if (nextChecked && perm.is_sensitive) {
       const existing = draft.permissions.find((p) => p.permissionId === perm.id);
       setSensitivePrompt({
@@ -580,7 +588,19 @@ export default function RoleWizardModal({
                           <button
                             key={String(val)}
                             type="button"
-                            onClick={() => setDraft((d) => ({ ...d, licenceRequired: val }))}
+                            onClick={() =>
+                              setDraft((d) => ({
+                                ...d,
+                                licenceRequired: val,
+                                permissions: val
+                                  ? d.permissions
+                                  : d.permissions.filter(
+                                      (p) =>
+                                        p.permissionId !== 'medical_records.diagnose' &&
+                                        p.permissionId !== 'medical_records.prescribe',
+                                    ),
+                              }))
+                            }
                             className={`rounded-[10px] border py-2.5 text-xs font-semibold transition ${
                               active
                                 ? 'border-[#582BE8] bg-[#EEECFE] text-[#582BE8]'
@@ -824,12 +844,15 @@ export default function RoleWizardModal({
                         const isAdminLockout =
                           sourceRole?.slug === 'hospital_admin' &&
                           (perm.id === 'roles_permissions.view' || perm.id === 'roles_permissions.manage');
+                        const needsLicenceBlocked =
+                          !draft.licenceRequired &&
+                          (perm.id === 'medical_records.diagnose' || perm.id === 'medical_records.prescribe');
 
                         return (
                           <label
                             key={perm.id}
                             className={`flex cursor-pointer items-start gap-3.5 rounded-[10px] p-3.5 transition ${
-                              perm.is_blocked
+                              perm.is_blocked || needsLicenceBlocked
                                 ? 'cursor-not-allowed bg-[#f8fafc] opacity-70'
                                 : checked
                                   ? 'bg-[#EEECFE]/55'
@@ -839,7 +862,7 @@ export default function RoleWizardModal({
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={perm.is_blocked || (mode === 'edit' && isAdminLockout)}
+                              disabled={perm.is_blocked || needsLicenceBlocked || (mode === 'edit' && isAdminLockout)}
                               onChange={(e) => handleTogglePermission(perm, e.target.checked)}
                               className="mt-1 h-4 w-4 rounded accent-[#582BE8]"
                             />
@@ -849,6 +872,11 @@ export default function RoleWizardModal({
                                 <span className="rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#64748B]">
                                   {perm.action}
                                 </span>
+                                {needsLicenceBlocked && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#fef2f2] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626] ring-1 ring-[#fecaca]">
+                                    <Lock className="h-3 w-3" /> Requires clinical licence
+                                  </span>
+                                )}
                                 {perm.is_sensitive && !perm.is_blocked && (
                                   <span
                                     title="Sensitive permission — requires reason"
