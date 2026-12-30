@@ -1,0 +1,174 @@
+import { supabase } from '../lib/supabase';
+import type { LinkRequestRow, MatchCandidate, PatientMergeRow, PatientRecordM6 } from './types';
+
+async function extractError(err: unknown): Promise<string> {
+  if (err && typeof err === 'object') {
+    const ctx = (err as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const body = (await ctx.json()) as { error?: { message?: string } };
+        if (body?.error?.message) return body.error.message;
+      } catch {
+        // ignore
+      }
+    }
+    if ('message' in err && typeof (err as { message: unknown }).message === 'string') {
+      return (err as { message: string }).message;
+    }
+  }
+  return 'Patient registration request failed.';
+}
+
+export async function callPatientAdmin<T = Record<string, unknown>>(
+  body: Record<string, unknown>,
+  timeoutMs = 15000,
+): Promise<T> {
+  const timer = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('Request timed out.')), timeoutMs),
+  );
+  const req = supabase.functions.invoke('patient-registration-admin', { body }).then(async ({ data, error }) => {
+    if (error) {
+      const msg = await extractError(error);
+      throw new Error(msg);
+    }
+    return data as T;
+  });
+  return Promise.race([req, timer]);
+}
+
+export interface PatientsWorkspaceData {
+  patients: PatientRecordM6[];
+  requests: LinkRequestRow[];
+  merges: PatientMergeRow[];
+}
+
+export async function loadPatientsWorkspace(
+  hospitalId: string,
+  activeBranchId: string,
+  query = '',
+): Promise<PatientsWorkspaceData> {
+  let ptQ = supabase
+    .from('clinical_patients')
+    .select('*')
+    .eq('hospital_id', hospitalId)
+    .order('created_at', { ascending: false })
+    .limit(400);
+
+  if (activeBranchId && activeBranchId !== 'all') {
+    ptQ = ptQ.eq('branch_id', activeBranchId);
+  }
+  const trimmed = query.trim();
+  if (trimmed) {
+    const safe = trimmed.replace(/[,()]/g, '');
+    ptQ = ptQ.or(`full_name.ilike.%${safe}%,mrn.ilike.%${safe}%,phone.ilike.%${safe}%,fayda_fin.ilike.%${safe}%`);
+  }
+
+  const [ptRes, reqRes, mergeRes] = await Promise.all([
+    ptQ,
+    supabase
+      .from('link_requests')
+      .select('id, hospital_id, patient_account_id, request_kind, submitted_details, status, staff_message, rejection_reason, reviewed_by_name, reviewed_at, created_at')
+      .eq('hospital_id', hospitalId)
+      .order('created_at', { ascending: false })
+      .limit(150),
+    supabase
+      .from('patient_merges')
+      .select('id, kept_mrn, merged_mrn, reason, merged_by_name, merged_at')
+      .eq('hospital_id', hospitalId)
+      .order('merged_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  if (ptRes.error) throw new Error(ptRes.error.message);
+
+  return {
+    patients: (ptRes.data ?? []) as PatientRecordM6[],
+    requests: (reqRes.data ?? []) as LinkRequestRow[],
+    merges: (mergeRes.data ?? []) as PatientMergeRow[],
+  };
+}
+
+export async function verifyAppRequest(hospitalId: string, requestId: string) {
+  return callPatientAdmin<{ request: LinkRequestRow; candidates: MatchCandidate[] }>({
+    action: 'verify_request',
+    hospitalId,
+    requestId,
+  });
+}
+
+export async function approveNewPatientFromApp(hospitalId: string, requestId: string, verificationMethod: string) {
+  return callPatientAdmin<{ patient: PatientRecordM6 }>({
+    action: 'approve_new_from_request',
+    hospitalId,
+    requestId,
+    verificationMethod,
+  });
+}
+
+export async function linkExistingPatientAccount(
+  hospitalId: string,
+  requestId: string,
+  patientId: string,
+  verificationMethod: string,
+) {
+  return callPatientAdmin<{ linked: boolean; mrn: string }>({
+    action: 'link_existing_account',
+    hospitalId,
+    requestId,
+    patientId,
+    verificationMethod,
+  });
+}
+
+export async function sendRequestMoreInfo(hospitalId: string, requestId: string, message: string) {
+  return callPatientAdmin({ action: 'request_more_info', hospitalId, requestId, message });
+}
+
+export async function rejectAppRequest(hospitalId: string, requestId: string, reason: string) {
+  return callPatientAdmin({ action: 'reject_request', hospitalId, requestId, reason });
+}
+
+export async function unlinkPatientAccount(hospitalId: string, patientId: string, reason: string) {
+  return callPatientAdmin({ action: 'unlink_account', hospitalId, patientId, reason });
+}
+
+export async function mergeDuplicatePatients(
+  hospitalId: string,
+  keptPatientId: string,
+  mergedPatientId: string,
+  reason: string,
+) {
+  return callPatientAdmin<{ merge: PatientMergeRow }>({
+    action: 'merge_duplicates',
+    hospitalId,
+    keptPatientId,
+    mergedPatientId,
+    reason,
+  });
+}
+
+export async function lookupPatientQrToken(hospitalId: string, qrCode: string) {
+  return callPatientAdmin<{ patient: PatientRecordM6 }>({
+    action: 'lookup_qr_token',
+    hospitalId,
+    qrCode,
+  });
+}
+
+export async function logPatientCardPrint(hospitalId: string, patientId: string, printType: 'card' | 'wristband') {
+  return callPatientAdmin<{ printCount: number }>({
+    action: 'log_card_print',
+    hospitalId,
+    patientId,
+    printType,
+  });
+}
+
+export async function markPatientDeceased(hospitalId: string, patientId: string, reason: string) {
+  return callPatientAdmin<{ patient: PatientRecordM6 }>({
+    action: 'mark_deceased',
+    hospitalId,
+    patientId,
+    reason,
+  });
+}

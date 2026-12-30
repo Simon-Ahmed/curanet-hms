@@ -63,8 +63,8 @@ import {
 import {
   LiveAppointmentsPage,
   LiveBillingPage,
-  LivePatientsPage,
 } from '../core/CoreLivePages';
+import PatientsModulePage from '../patients/PatientsModulePage';
 import UsersPage from '../users/UsersModulePage';
 import RolesModulePage from '../roles/RolesModulePage';
 import SettingsModulePage from '../settings/SettingsModulePage';
@@ -799,7 +799,7 @@ export default function HmsApp() {
       case 'overview':
         return <DashboardPage {...pageProps} />;
       case 'patient_registration':
-        return <LivePatientsPage {...pageProps} />;
+        return <PatientsModulePage {...pageProps} />;
       case 'appointments':
         return <LiveAppointmentsPage {...pageProps} />;
       case 'laboratory':
