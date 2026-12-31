@@ -18,12 +18,15 @@ import {
 } from 'lucide-react';
 import {
   deactivatePatientRecord,
+  getExternalRecords,
   loadPatientMedicalSummary,
   logPatientView,
   proposePatientLink,
+  requestExternalRecords,
   sendActivationCode,
   sendPatientInvite,
   updatePatientDetails,
+  type ExternalRecordsResponse,
   type PatientMedicalSummary,
 } from './patientsApi';
 import {
@@ -94,19 +97,30 @@ export default function PatientDetailDrawer({
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [deactivateReason, setDeactivateReason] = useState('');
 
-  // Protected medical info placeholder (ONLY queried when authorized!)
+  // Protected medical info placeholder & cross-hospital patient-consent panel (ONLY queried when authorized!)
   const [medLoading, setMedLoading] = useState(false);
   const [medSummary, setMedSummary] = useState<PatientMedicalSummary | null>(null);
+  const [extData, setExtData] = useState<ExternalRecordsResponse | null>(null);
+  const [extReqOpen, setExtReqOpen] = useState(false);
+  const [extReason, setExtReason] = useState('');
+  const [extDuration, setExtDuration] = useState<24 | 168 | 720 | null>(168);
 
   useEffect(() => {
     void logPatientView(hospitalId, patient.id);
     if (!canViewMedicalInfo) {
       setMedSummary({ locked: true, allergies: [], vitals: [], history: [], notes: [] });
+      setExtData(null);
       return;
     }
     setMedLoading(true);
-    void loadPatientMedicalSummary(hospitalId, patient.id)
-      .then((res) => setMedSummary(res))
+    void Promise.all([
+      loadPatientMedicalSummary(hospitalId, patient.id),
+      getExternalRecords(hospitalId, patient.id).catch(() => null),
+    ])
+      .then(([res, ext]) => {
+        setMedSummary(res);
+        setExtData(ext);
+      })
       .catch(() => setMedSummary({ locked: true, allergies: [], vitals: [], history: [], notes: [] }))
       .finally(() => setMedLoading(false));
   }, [canViewMedicalInfo, hospitalId, patient.id]);
@@ -467,6 +481,113 @@ export default function PatientDetailDrawer({
               </div>
             )}
           </div>
+
+          {/* RECORDS FROM OTHER HOSPITALS (LOCKED until patient approves in app!) */}
+          {canViewMedicalInfo && !medSummary?.locked && (
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-3.5 space-y-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 font-bold text-xs text-[#16132b]">
+                  <Lock className="h-3.5 w-3.5 text-[#582BE8]" />
+                  Records from Other Hospitals
+                </p>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${extData && extData.sharedRecords.length > 0 ? 'bg-[#F0FDF4] text-[#15803D]' : 'bg-[#FFF7ED] text-[#C2410C]'}`}>
+                  {extData && extData.sharedRecords.length > 0 ? 'Patient approved' : 'Locked — needs consent'}
+                </span>
+              </div>
+
+              {extData && extData.sharedRecords.length > 0 ? (
+                <div className="space-y-2">
+                  {extData.sharedRecords.map((sh) => (
+                    <div key={sh.shareId} className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-2.5 space-y-1">
+                      <p className="font-bold text-[#15803D]">
+                        Shared from {sh.sourceHospitalName}
+                        {sh.expiresAt ? ` · Expires ${new Date(sh.expiresAt).toLocaleString()}` : ' · Until revoked'}
+                      </p>
+                      <p className="text-[#1E293B]">
+                        Allergies: {sh.allergies.length > 0 ? sh.allergies.map((a) => `${a.substance} (${a.severity})`).join(', ') : 'None recorded'}
+                      </p>
+                      <p className="text-[#334155]">
+                        Vitals: {sh.vitals.length > 0 ? `BP ${sh.vitals[0].bp_systolic ?? '—'}/${sh.vitals[0].bp_diastolic ?? '—'} · Pulse ${sh.vitals[0].pulse_bpm ?? '—'}` : 'None recorded'}
+                      </p>
+                      {sh.history.length > 0 && (
+                        <p className="text-[#334155]">History: {sh.history.slice(0, 2).map((h) => h.summary).join(' · ')}</p>
+                      )}
+                      {sh.notes.length > 0 && (
+                        <p className="text-[#475569]">Latest note: “{sh.notes[0].content.slice(0, 100)}”</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[#475569]">
+                  External hospital records stay locked until the patient approves sharing inside their CuraNet mobile app.
+                </p>
+              )}
+
+              {extData && extData.requests.some((r) => r.status === 'pending') && (
+                <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-2 text-[#1D4ED8] font-medium">
+                  Waiting for patient approval in the CuraNet app.
+                </div>
+              )}
+
+              {!extReqOpen ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { setExtReqOpen(true); setLocalErr(''); }}
+                  className="w-full rounded-lg border border-[#582BE8] bg-white py-1.5 font-semibold text-[#582BE8]"
+                >
+                  Request access to records from other hospitals
+                </button>
+              ) : (
+                <div className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#F8F9FD] p-2.5">
+                  <textarea
+                    rows={2}
+                    value={extReason}
+                    onChange={(e) => setExtReason(e.target.value)}
+                    placeholder="Clinical reason required (e.g. Check prior drug allergies before prescribing)…"
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white p-2 text-[11px]"
+                  />
+                  <select
+                    value={extDuration === null ? 'none' : String(extDuration)}
+                    onChange={(e) => setExtDuration(e.target.value === 'none' ? null : (Number(e.target.value) as 24 | 168 | 720))}
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px]"
+                  >
+                    <option value="24">24 hours</option>
+                    <option value="168">7 days</option>
+                    <option value="720">30 days</option>
+                    <option value="none">Until patient revokes</option>
+                  </select>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setExtReqOpen(false)} className="flex-1 rounded-lg border border-[#E2E8F0] bg-white py-1.5 font-semibold">Cancel</button>
+                    <button
+                      type="button"
+                      disabled={busy || extReason.trim().length < 5}
+                      onClick={async () => {
+                        setBusy(true);
+                        setLocalErr('');
+                        try {
+                          await requestExternalRecords(hospitalId, patient.id, extReason.trim(), extDuration);
+                          setExtReqOpen(false);
+                          setExtReason('');
+                          const refreshed = await getExternalRecords(hospitalId, patient.id).catch(() => null);
+                          setExtData(refreshed);
+                          onUpdated('Sent cross-hospital access request to patient\'s CuraNet app.');
+                        } catch (e) {
+                          setLocalErr(e instanceof Error ? e.message : 'Could not request external records.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="flex-1 rounded-lg bg-[#582BE8] py-1.5 font-semibold text-white"
+                    >
+                      Send request
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Propose existing app account link (Fayda FIN ONLY — never phone alone!) */}
           {canVerifyApp && patient.app_status !== 'linked' && patient.status !== 'merged' && (

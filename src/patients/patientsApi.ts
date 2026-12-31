@@ -327,3 +327,48 @@ export async function loadPatientMedicalSummary(
   };
 }
 
+export interface ExternalRecordsResponse {
+  locked: boolean;
+  requests: Array<{
+    id: string;
+    status: 'pending' | 'approved' | 'denied' | 'revoked' | 'expired';
+    reason: string;
+    duration_hours: number | null;
+    requested_at: string;
+    expires_at: string | null;
+  }>;
+  sharedRecords: Array<{
+    shareId: string;
+    sourceHospitalName: string;
+    expiresAt: string | null;
+    allergies: PatientMedicalSummary['allergies'];
+    vitals: PatientMedicalSummary['vitals'];
+    history: PatientMedicalSummary['history'];
+    notes: PatientMedicalSummary['notes'];
+  }>;
+}
+
+export async function getExternalRecords(hospitalId: string, patientId: string) {
+  return callPatientAdmin<ExternalRecordsResponse>({
+    action: 'get_external_records',
+    hospitalId,
+    patientId,
+  });
+}
+
+export async function requestExternalRecords(
+  hospitalId: string,
+  patientId: string,
+  reason: string,
+  durationHours: 24 | 168 | 720 | null,
+) {
+  return callPatientAdmin({
+    action: 'request_external_records',
+    hospitalId,
+    patientId,
+    reason,
+    durationHours,
+  });
+}
+
+
