@@ -1,25 +1,30 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   Baby,
   Copy,
   KeyRound,
   Link2,
+  Lock,
   Mail,
   MessageSquare,
   Pencil,
   Printer,
   ShieldAlert,
+  Stethoscope,
   Unlink,
   UserX,
   X,
 } from 'lucide-react';
 import {
   deactivatePatientRecord,
+  loadPatientMedicalSummary,
   logPatientView,
   proposePatientLink,
   sendActivationCode,
   sendPatientInvite,
   updatePatientDetails,
+  type PatientMedicalSummary,
 } from './patientsApi';
 import {
   APP_STATUS_META,
@@ -37,7 +42,9 @@ interface Props {
   canEdit: boolean;
   canVerifyApp: boolean;
   canDeactivate: boolean;
+  canViewMedicalInfo: boolean;
   onClose: () => void;
+  onOpenClinical?: () => void;
   onPrintCard: (pt: PatientRecordM6) => void;
   onRequestUnlink: (pt: PatientRecordM6) => void;
   onRequestDeceased: (pt: PatientRecordM6) => void;
@@ -52,7 +59,9 @@ export default function PatientDetailDrawer({
   canEdit,
   canVerifyApp,
   canDeactivate,
+  canViewMedicalInfo,
   onClose,
+  onOpenClinical,
   onPrintCard,
   onRequestUnlink,
   onRequestDeceased,
@@ -85,9 +94,22 @@ export default function PatientDetailDrawer({
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [deactivateReason, setDeactivateReason] = useState('');
 
+  // Protected medical info placeholder (ONLY queried when authorized!)
+  const [medLoading, setMedLoading] = useState(false);
+  const [medSummary, setMedSummary] = useState<PatientMedicalSummary | null>(null);
+
   useEffect(() => {
     void logPatientView(hospitalId, patient.id);
-  }, [hospitalId, patient.id]);
+    if (!canViewMedicalInfo) {
+      setMedSummary({ locked: true, allergies: [], vitals: [], history: [], notes: [] });
+      return;
+    }
+    setMedLoading(true);
+    void loadPatientMedicalSummary(hospitalId, patient.id)
+      .then((res) => setMedSummary(res))
+      .catch(() => setMedSummary({ locked: true, allergies: [], vitals: [], history: [], notes: [] }))
+      .finally(() => setMedLoading(false));
+  }, [canViewMedicalInfo, hospitalId, patient.id]);
 
   const appMeta = APP_STATUS_META[patient.app_status] ?? APP_STATUS_META.not_linked;
 
@@ -346,6 +368,105 @@ export default function PatientDetailDrawer({
               </div>
             </div>
           )}
+
+          {/* MEDICAL INFORMATION PLACEHOLDER (strictly locked for non-clinical roles!) */}
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-bold text-[#16132b]">
+                {!canViewMedicalInfo || medSummary?.locked ? (
+                  <Lock className="h-3.5 w-3.5 text-[#64748B]" />
+                ) : (
+                  <Stethoscope className="h-3.5 w-3.5 text-[#582BE8]" />
+                )}
+                Medical Information
+              </p>
+              {!canViewMedicalInfo || medSummary?.locked ? (
+                <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-bold text-[#64748B]">
+                  Locked
+                </span>
+              ) : (
+                <span className="rounded-full bg-[#F0FDF4] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                  Clinical access
+                </span>
+              )}
+            </div>
+
+            {!canViewMedicalInfo || medSummary?.locked ? (
+              <div className="rounded-lg border border-[#E2E8F0] bg-[#F8F9FD] p-3 text-[11px] leading-relaxed text-[#475569]">
+                <p className="font-semibold text-[#1E293B]">Restricted clinical record</p>
+                <p className="mt-0.5">
+                  Allergies, vitals, diagnoses, past history, and clinical notes are locked for your role.
+                  Only authorized clinical staff (Doctor, Nurse, Midwife, or roles granted clinical view permission) can open this section. Enforced in the database.
+                </p>
+              </div>
+            ) : medLoading ? (
+              <p className="text-[11px] text-[#64748B]">Loading clinical record…</p>
+            ) : (
+              <div className="space-y-2 text-[11px]">
+                <div className="rounded-lg bg-[#F8F9FD] p-2.5">
+                  <p className="font-semibold text-[#1E293B]">Allergies ({medSummary?.allergies.length ?? 0})</p>
+                  {medSummary && medSummary.allergies.length > 0 ? (
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {medSummary.allergies.map((a) => (
+                        <span key={a.id} className="rounded bg-[#FEF2F2] px-2 py-0.5 font-semibold text-[#DC2626]">
+                          {a.substance} ({a.severity})
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 text-[#64748B]">No allergies recorded yet.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-[#F8F9FD] p-2.5">
+                  <p className="flex items-center gap-1 font-semibold text-[#1E293B]">
+                    <Activity className="h-3 w-3 text-[#582BE8]" /> Latest vitals ({medSummary?.vitals.length ?? 0})
+                  </p>
+                  {medSummary && medSummary.vitals.length > 0 ? (
+                    <p className="mt-0.5 text-[#334155]">
+                      BP {medSummary.vitals[0].bp_systolic ?? '—'}/{medSummary.vitals[0].bp_diastolic ?? '—'} · Pulse {medSummary.vitals[0].pulse_bpm ?? '—'} · Temp {medSummary.vitals[0].temp_c ?? '—'}°C · SpO₂ {medSummary.vitals[0].spo2_pct ?? '—'}%
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[#64748B]">No vitals recorded yet.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-[#F8F9FD] p-2.5">
+                  <p className="font-semibold text-[#1E293B]">History &amp; diagnoses ({medSummary?.history.length ?? 0})</p>
+                  {medSummary && medSummary.history.length > 0 ? (
+                    <ul className="mt-1 space-y-0.5 text-[#334155]">
+                      {medSummary.history.slice(0, 3).map((h) => (
+                        <li key={h.id}>• <span className="capitalize">{h.entry_type}:</span> {h.summary}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-0.5 text-[#64748B]">No past history or diagnoses recorded yet.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-[#F8F9FD] p-2.5">
+                  <p className="font-semibold text-[#1E293B]">Clinical / nursing notes ({medSummary?.notes.length ?? 0})</p>
+                  {medSummary && medSummary.notes.length > 0 ? (
+                    <p className="mt-0.5 text-[#334155]">
+                      “{medSummary.notes[0].content.slice(0, 120)}” — {medSummary.notes[0].signed_by_name}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[#64748B]">No clinical notes recorded yet.</p>
+                  )}
+                </div>
+
+                {onOpenClinical && (
+                  <button
+                    type="button"
+                    onClick={onOpenClinical}
+                    className="w-full rounded-lg border border-[#582BE8] bg-white py-1.5 font-semibold text-[#582BE8]"
+                  >
+                    Open in Clinical Workspace
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Propose existing app account link (Fayda FIN ONLY — never phone alone!) */}
           {canVerifyApp && patient.app_status !== 'linked' && patient.status !== 'merged' && (

@@ -37,6 +37,7 @@ import {
 } from './patientsApi';
 import {
   APP_STATUS_META,
+  canRoleViewMedicalInfo,
   findPossibleDuplicatePairs,
   isSafeLinkVerification,
   MODULE6_COLORS,
@@ -73,6 +74,7 @@ export default function PatientsModulePage({
   const canVerifyApp = isAdmin || isRecords || roleId === 'receptionist';
   const canMerge = isRecords;
   const canMarkDeceased = isRecords;
+  const canViewMedicalInfo = canRoleViewMedicalInfo(roleId, effectivePermissions);
 
   const defaultBranch = activeBranchId === 'all' ? (config.organization?.branches?.[0]?.id ?? 'main') : activeBranchId;
 
@@ -802,6 +804,8 @@ export default function PatientsModulePage({
           canEdit={canRegister}
           canVerifyApp={canVerifyApp}
           canDeactivate={canMarkDeceased}
+          canViewMedicalInfo={canViewMedicalInfo}
+          onOpenClinical={canViewMedicalInfo ? () => { setDetailPatient(null); onSelectModule('nursing'); } : undefined}
           onClose={() => setDetailPatient(null)}
           onPrintCard={(pt) => void handlePrint(pt, 'card')}
           onRequestUnlink={(pt) => { setUnlinkTarget(pt); setUnlinkReason(''); }}

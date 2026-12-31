@@ -4,6 +4,7 @@ import {
   buildAmharicInviteSmsPreview,
   calculateAgeFromDob,
   canRegisterWithoutPhone,
+  canRoleViewMedicalInfo,
   findPossibleDuplicatePairs,
   isAdultDependant,
   isPhoneOnlyMatch,
@@ -105,5 +106,18 @@ assert.equal(sms.includes('MRN-2026-0099'), true);
 assert.equal(sms.includes('https://curanet.example/app'), true);
 assert.equal(sms.includes('CN-AB12CD'), true);
 assert.equal(sms.includes('እንኳን ወደ'), true);
+
+// 8. Medical information locking (clinical roles only; non-clinical & default admin LOCKED!)
+assert.equal(canRoleViewMedicalInfo('doctor'), true);
+assert.equal(canRoleViewMedicalInfo('nurse'), true);
+assert.equal(canRoleViewMedicalInfo('midwife'), true);
+assert.equal(canRoleViewMedicalInfo('receptionist'), false);
+assert.equal(canRoleViewMedicalInfo('cashier'), false);
+assert.equal(canRoleViewMedicalInfo('insurance_officer'), false);
+assert.equal(canRoleViewMedicalInfo('records_officer'), false);
+assert.equal(canRoleViewMedicalInfo('hospital_admin'), false);
+assert.equal(canRoleViewMedicalInfo('custom_role', { patient_registration: { view: true } }), false);
+assert.equal(canRoleViewMedicalInfo('custom_role', { patient_registration: { view: true }, nursing: { view: true } }), true);
+assert.equal(canRoleViewMedicalInfo('hospital_admin', { patient_registration: { view: true }, billing: { view: true } }), false);
 
 console.log('ALL_MODULE6_PATIENT_REGISTRATION_TESTS_PASSED');

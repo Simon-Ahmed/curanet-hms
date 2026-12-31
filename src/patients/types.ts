@@ -234,3 +234,31 @@ export function buildAmharicInviteSmsPreview(params: {
   return params.activationCode?.trim() ? `${base}። ማግበሪያ ኮድ: ${params.activationCode.trim()}` : base;
 }
 
+const CLINICAL_VIEW_MODULES = [
+  'medical_records', 'outpatient', 'triage', 'inpatient', 'nursing',
+  'emergency', 'icu_nicu', 'surgery', 'maternity', 'pediatrics', 'dialysis', 'oncology',
+] as const;
+
+const CLINICAL_ROLE_SLUGS = new Set([
+  'doctor', 'nurse', 'midwife', 'surgeon', 'anaesthetist', 'anesthetist',
+  'clinical_officer', 'paediatrician', 'pediatrician', 'obstetrician', 'gynecologist', 'specialist',
+]);
+
+/**
+ * Only authorized clinical staff (or custom roles granted explicit clinical view access)
+ * may see patient medical information (allergies, vitals, diagnoses, notes).
+ * Receptionist, Cashier, Insurance, Records Officer, Accountant, Store Keeper, HR, and
+ * non-clinical Hospital Admin are LOCKED by default — matching database RLS!
+ */
+export function canRoleViewMedicalInfo(
+  roleId: string,
+  effectivePermissions?: Record<string, { view?: boolean } | undefined>,
+): boolean {
+  const slug = (roleId ?? '').trim().toLowerCase();
+  if (effectivePermissions && Object.keys(effectivePermissions).length > 0) {
+    return CLINICAL_VIEW_MODULES.some((mod) => Boolean(effectivePermissions[mod]?.view));
+  }
+  return CLINICAL_ROLE_SLUGS.has(slug);
+}
+
+

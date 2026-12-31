@@ -21,19 +21,41 @@ async function extractError(err: unknown): Promise<string> {
 
 export async function callPatientAdmin<T = Record<string, unknown>>(
   body: Record<string, unknown>,
-  timeoutMs = 15000,
+  timeoutMs = 25000,
 ): Promise<T> {
-  const timer = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error('Request timed out.')), timeoutMs),
-  );
-  const req = supabase.functions.invoke('patient-registration-admin', { body }).then(async ({ data, error }) => {
-    if (error) {
-      const msg = await extractError(error);
-      throw new Error(msg);
+  const invokeOnce = async (): Promise<T> => {
+    const timer = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Server request timed out. Please retry.')), timeoutMs),
+    );
+    const req = supabase.functions.invoke('patient-registration-admin', { body }).then(async ({ data, error }) => {
+      if (error) {
+        const msg = await extractError(error);
+        const errObj = new Error(msg);
+        (errObj as { name: string }).name = (error as { name?: string })?.name || 'Error';
+        throw errObj;
+      }
+      return data as T;
+    });
+    return Promise.race([req, timer]);
+  };
+
+  try {
+    return await invokeOnce();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    const isTransient = err instanceof Error && (err.name === 'FunctionsFetchError' || /failed to send a request/i.test(msg));
+    if (isTransient) {
+      await new Promise((r) => setTimeout(r, 700));
+      try {
+        return await invokeOnce();
+      } catch {
+        throw new Error(
+          'Could not reach the patient-registration-admin server function. Check your internet connection or redeploy the Edge Function in Supabase (patient-registration-admin).',
+        );
+      }
     }
-    return data as T;
-  });
-  return Promise.race([req, timer]);
+    throw err;
+  }
 }
 
 export interface PatientsWorkspaceData {
@@ -235,3 +257,73 @@ export async function sendPatientInvite(
     includeActivationCode: opts?.includeActivationCode ?? true,
   });
 }
+
+export interface PatientMedicalSummary {
+  locked: boolean;
+  allergies: Array<{ id: string; substance: string; reaction: string; severity: string }>;
+  vitals: Array<{
+    id: string;
+    bp_systolic?: number | null;
+    bp_diastolic?: number | null;
+    pulse_bpm?: number | null;
+    temp_c?: number | null;
+    spo2_pct?: number | null;
+    recorded_at: string;
+  }>;
+  history: Array<{ id: string; entry_type: string; summary: string; provider_name: string; recorded_at: string }>;
+  notes: Array<{ id: string; content: string; signed_by_name: string; signed_at: string }>;
+}
+
+/** Called ONLY when role is authorized for clinical access; database RLS enforces this too! */
+export async function loadPatientMedicalSummary(
+  hospitalId: string,
+  patientId: string,
+): Promise<PatientMedicalSummary> {
+  const [alRes, vitRes, histRes, noteRes] = await Promise.all([
+    supabase
+      .from('patient_allergies')
+      .select('id, substance, reaction, severity')
+      .eq('hospital_id', hospitalId)
+      .eq('patient_id', patientId)
+      .eq('status', 'active')
+      .order('recorded_at', { ascending: false })
+      .limit(10),
+    supabase
+      .from('clinical_vitals')
+      .select('id, bp_systolic, bp_diastolic, pulse_bpm, temp_c, spo2_pct, recorded_at')
+      .eq('hospital_id', hospitalId)
+      .eq('patient_id', patientId)
+      .order('recorded_at', { ascending: false })
+      .limit(3),
+    supabase
+      .from('patient_history_entries')
+      .select('id, entry_type, summary, provider_name, recorded_at')
+      .eq('hospital_id', hospitalId)
+      .eq('patient_id', patientId)
+      .order('recorded_at', { ascending: false })
+      .limit(8),
+    supabase
+      .from('nursing_notes')
+      .select('id, content, signed_by_name, signed_at')
+      .eq('hospital_id', hospitalId)
+      .eq('patient_id', patientId)
+      .order('signed_at', { ascending: false })
+      .limit(5),
+  ]);
+
+  const denied = [alRes.error, vitRes.error, histRes.error, noteRes.error].some(
+    (e) => e && /permission|rls|denied|policy/i.test(e.message),
+  );
+  if (denied) {
+    return { locked: true, allergies: [], vitals: [], history: [], notes: [] };
+  }
+
+  return {
+    locked: false,
+    allergies: (alRes.data ?? []) as PatientMedicalSummary['allergies'],
+    vitals: (vitRes.data ?? []) as PatientMedicalSummary['vitals'],
+    history: (histRes.data ?? []) as PatientMedicalSummary['history'],
+    notes: (noteRes.data ?? []) as PatientMedicalSummary['notes'],
+  };
+}
+
