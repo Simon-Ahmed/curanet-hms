@@ -54,12 +54,12 @@ import {
   ImagingPage,
   InpatientPage,
   InventoryPage,
-  LaboratoryPage,
   MissingConfigBanner,
   NoAccessView,
   PharmacyPage,
   ReportsPage,
 } from './HmsPages';
+import LaboratoryModulePage from '../laboratory/LaboratoryModulePage';
 import {
   LiveAppointmentsPage,
   LiveBillingPage,
@@ -500,6 +500,10 @@ export default function HmsApp() {
         result.roles_permissions = { view: true, create: true, edit: true, approve: true, export: true };
         if (!result.overview) result.overview = { view: true, create: false, edit: false, approve: false, export: false };
       }
+      // Cashiers with laboratory.view_charges can open /hms/laboratory in Charges-only mode (zero results exposed!)
+      if (!result.laboratory && granularComputed.allowedPermissionIds.has('laboratory.view_charges')) {
+        result.laboratory = { view: true, create: false, edit: false, approve: false, export: false };
+      }
       return result;
     }
     return resolveEffectivePermissions({ catalogue, plan, config, role: activeRole });
@@ -803,7 +807,12 @@ export default function HmsApp() {
       case 'appointments':
         return <LiveAppointmentsPage {...pageProps} />;
       case 'laboratory':
-        return <LaboratoryPage {...pageProps} />;
+        return (
+          <LaboratoryModulePage
+            {...pageProps}
+            grantedPermissionIds={granularComputed?.allowedPermissionIds ?? null}
+          />
+        );
       case 'imaging':
         return <ImagingPage {...pageProps} />;
       case 'pharmacy':

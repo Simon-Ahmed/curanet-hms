@@ -273,7 +273,8 @@ export interface LabOrderRecord {
   barcode: string;
   priority: 'Routine' | 'Urgent' | 'STAT';
   ordered_by_doctor: string;
-  status: 'ordered' | 'collected' | 'verified';
+  status: 'ordered' | 'collected' | 'received' | 'processing' | 'to_verify' | 'verified' | 'released' | 'rejected' | 'referred_out';
+  rejected_reason?: string | null;
   result_text: string | null;
   result_flag: 'normal' | 'abnormal' | 'critical' | null;
   verified_by_name: string | null;
