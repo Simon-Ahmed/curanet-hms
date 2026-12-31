@@ -220,3 +220,18 @@ export async function applyProfileUpdateRequest(hospitalId: string, requestId: s
     requestId,
   });
 }
+
+export async function sendPatientInvite(
+  hospitalId: string,
+  patientId: string,
+  opts?: { email?: string; phone?: string; includeActivationCode?: boolean },
+) {
+  return callPatientAdmin<{ invite: import('./types').PatientInviteResult }>({
+    action: 'send_patient_invite',
+    hospitalId,
+    patientId,
+    email: opts?.email,
+    phone: opts?.phone,
+    includeActivationCode: opts?.includeActivationCode ?? true,
+  });
+}

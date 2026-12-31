@@ -19,6 +19,11 @@ export interface PatientRecordM6 {
   age_years: number;
   photo_url: string;
   phone: string;
+  email?: string;
+  invite_email_status?: 'none' | 'sent' | 'failed' | 'not_configured';
+  invite_sms_status?: 'none' | 'sent' | 'failed' | 'not_configured';
+  invite_sent_at?: string | null;
+  invite_download_url?: string;
   region: string;
   subcity_zone: string;
   woreda: string;
@@ -50,6 +55,17 @@ export interface PatientRecordM6 {
   card_printed_count: number;
   status: PatientRecordStatus;
   created_at: string;
+}
+
+export interface PatientInviteResult {
+  emailStatus: 'none' | 'sent' | 'failed' | 'not_configured';
+  emailMessage?: string;
+  smsStatus: 'none' | 'sent' | 'failed' | 'not_configured';
+  smsMessage?: string;
+  amharicSmsText: string;
+  downloadUrl: string;
+  activationCode?: string;
+  hospitalName: string;
 }
 
 export interface LinkRequestRow {
@@ -194,3 +210,27 @@ export function findPossibleDuplicatePairs(patients: PatientRecordM6[]): Array<{
 export function canRegisterWithoutPhone(input: { firstName: string; fatherName: string; sex: string; birthDateOrAge: string; phone: string }): boolean {
   return Boolean(input.firstName.trim() && input.fatherName.trim() && (input.sex === 'Female' || input.sex === 'Male') && input.birthDateOrAge.trim());
 }
+
+export function validateOptionalEmail(email: string): { valid: boolean; error?: string } {
+  const trimmed = email.trim();
+  if (!trimmed) return { valid: true };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return { valid: false, error: 'Enter a valid email address (or leave it blank).' };
+  }
+  return { valid: true };
+}
+
+/** Dynamic Amharic SMS invitation preview — hospital name, MRN & download URL always come live! */
+export function buildAmharicInviteSmsPreview(params: {
+  hospitalName: string;
+  mrn?: string;
+  downloadUrl?: string;
+  activationCode?: string;
+}): string {
+  const hosp = params.hospitalName.trim() || 'CuraNet';
+  const mrn = params.mrn?.trim() || 'MRN-XXXX';
+  const link = params.downloadUrl?.trim() || 'https://github.com/Simon-Ahmed/patient-app/releases/latest';
+  const base = `እንኳን ወደ ${hosp} በደህና መጡ! የህክምና መዝገብ ቁጥርዎ (MRN): ${mrn}። የCuraNet መተግበሪያን እዚህ ያውርዱና ይመዝገቡ: ${link}`;
+  return params.activationCode?.trim() ? `${base}። ማግበሪያ ኮድ: ${params.activationCode.trim()}` : base;
+}
+

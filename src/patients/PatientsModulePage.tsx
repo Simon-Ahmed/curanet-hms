@@ -20,7 +20,7 @@ import {
 import { supabase } from '../lib/supabase';
 import type { HmsPageProps } from '../hms/HmsPages';
 import PatientDetailDrawer from './PatientDetailDrawer';
-import PatientRegistrationModal from './PatientRegistrationModal';
+import RegisterPatientPage from './RegisterPatientPage';
 import {
   applyProfileUpdateRequest,
   approveNewPatientFromApp,
@@ -63,6 +63,7 @@ export default function PatientsModulePage({
   effectivePermissions,
   onSelectModule,
   liveLogoUrl,
+  liveBrandColor,
 }: HmsPageProps) {
   const roleId = (activeRole?.id ?? '').toLowerCase();
   const isAdmin = roleId === 'hospital_admin';
@@ -189,6 +190,28 @@ export default function PatientsModulePage({
       setBusy(false);
     }
   };
+
+  if (regModal) {
+    return (
+      <RegisterPatientPage
+        hospitalId={hospital.id}
+        hospitalName={hospital.hospital_name}
+        liveLogoUrl={liveLogoUrl}
+        brandColor={liveBrandColor}
+        defaultBranchId={defaultBranch}
+        config={config}
+        mode={regModal.mode}
+        motherPatient={regModal.mother}
+        existingPatients={patients}
+        onBack={() => setRegModal(null)}
+        onPrintCard={(pt) => void handlePrint(pt, 'card')}
+        onSaved={(pt) => {
+          showNotice('ok', `Registered ${pt.full_name} with MRN ${pt.mrn}.`);
+          void load();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5" style={{ fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -333,7 +356,10 @@ export default function PatientsModulePage({
                         </td>
                         <td className="px-3.5 py-2.5 text-[#334155]">{p.sex}</td>
                         <td className="px-3.5 py-2.5 text-[#334155]">{p.age_years}y</td>
-                        <td className="px-3.5 py-2.5 text-[#64748B]">{p.phone || '—'}</td>
+                        <td className="px-3.5 py-2.5 text-[#64748B]">
+                          <div>{p.phone || '—'}</div>
+                          {p.email && <div className="text-[10px] text-[#582BE8]">{p.email}</div>}
+                        </td>
                         <td className="px-3.5 py-2.5">
                           <span className="inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold" style={{ color: appMeta.color, backgroundColor: appMeta.bg, borderColor: appMeta.border }}>
                             {appMeta.label}
@@ -504,24 +530,6 @@ export default function PatientsModulePage({
             </div>
           )}
         </div>
-      )}
-
-      {/* REGISTRATION / EMERGENCY / NEWBORN MODAL */}
-      {regModal && (
-        <PatientRegistrationModal
-          hospitalId={hospital.id}
-          defaultBranchId={defaultBranch}
-          config={config}
-          mode={regModal.mode}
-          motherPatient={regModal.mother}
-          existingPatients={patients}
-          onClose={() => setRegModal(null)}
-          onSaved={(pt) => {
-            setRegModal(null);
-            showNotice('ok', `Registered ${pt.full_name} with MRN ${pt.mrn}.`);
-            void load();
-          }}
-        />
       )}
 
       {/* VERIFY APP REQUEST MODAL */}

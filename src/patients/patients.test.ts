@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   APP_STATUS_META,
+  buildAmharicInviteSmsPreview,
   calculateAgeFromDob,
   canRegisterWithoutPhone,
   findPossibleDuplicatePairs,
@@ -9,6 +10,7 @@ import {
   isSafeLinkVerification,
   MODULE6_COLORS,
   validateFaydaFin,
+  validateOptionalEmail,
   type PatientRecordM6,
 } from './types.ts';
 
@@ -87,5 +89,21 @@ assert.equal(dupPairs.length, 2);
 assert.equal(dupPairs[0].phoneOnly, true); // Only shared family phone!
 assert.equal(dupPairs[1].reasons.includes('fayda_fin'), true);
 assert.equal(dupPairs[1].phoneOnly, false);
+
+// 7. Optional email validation & dynamic Amharic SMS preview (no hardcoded hospital name!)
+assert.equal(validateOptionalEmail('').valid, true);
+assert.equal(validateOptionalEmail('patient@example.com').valid, true);
+assert.equal(validateOptionalEmail('bad-email').valid, false);
+const sms = buildAmharicInviteSmsPreview({
+  hospitalName: 'St. Paul Demo',
+  mrn: 'MRN-2026-0099',
+  downloadUrl: 'https://curanet.example/app',
+  activationCode: 'CN-AB12CD',
+});
+assert.equal(sms.includes('St. Paul Demo'), true);
+assert.equal(sms.includes('MRN-2026-0099'), true);
+assert.equal(sms.includes('https://curanet.example/app'), true);
+assert.equal(sms.includes('CN-AB12CD'), true);
+assert.equal(sms.includes('እንኳን ወደ'), true);
 
 console.log('ALL_MODULE6_PATIENT_REGISTRATION_TESTS_PASSED');

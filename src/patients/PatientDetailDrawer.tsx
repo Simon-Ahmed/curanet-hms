@@ -4,6 +4,8 @@ import {
   Copy,
   KeyRound,
   Link2,
+  Mail,
+  MessageSquare,
   Pencil,
   Printer,
   ShieldAlert,
@@ -16,12 +18,15 @@ import {
   logPatientView,
   proposePatientLink,
   sendActivationCode,
+  sendPatientInvite,
   updatePatientDetails,
 } from './patientsApi';
 import {
   APP_STATUS_META,
   PAYER_LABELS,
   validateFaydaFin,
+  validateOptionalEmail,
+  type PatientInviteResult,
   type PatientRecordM6,
   type PayerType,
 } from './types';
@@ -66,14 +71,16 @@ export default function PatientDetailDrawer({
   const [birthDate, setBirthDate] = useState(patient.birth_date ?? '');
   const [sex, setSex] = useState<'Female' | 'Male'>(patient.sex);
   const [phone, setPhone] = useState(patient.phone);
+  const [email, setEmail] = useState(patient.email ?? '');
   const [region, setRegion] = useState(patient.region);
   const [woreda, setWoreda] = useState(patient.woreda);
   const [faydaFin, setFaydaFin] = useState(patient.fayda_fin ?? '');
   const [payerType, setPayerType] = useState<PayerType>(patient.payer_type);
   const [payerNumber, setPayerNumber] = useState(patient.payer_number);
 
-  // One-time activation code display (stored hashed server-side; shown ONCE!)
+  // One-time activation code & Email/Amharic SMS invite display
   const [issuedCode, setIssuedCode] = useState<{ code: string; expiresAt: string; note: string } | null>(null);
+  const [inviteInfo, setInviteInfo] = useState<PatientInviteResult | null>(null);
   const [proposeFin, setProposeFin] = useState('');
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [deactivateReason, setDeactivateReason] = useState('');
@@ -91,11 +98,16 @@ export default function PatientDetailDrawer({
       setLocalErr(finCheck.error ?? 'Invalid Fayda FIN.');
       return;
     }
+    const emailCheck = validateOptionalEmail(email);
+    if (!emailCheck.valid) {
+      setLocalErr(emailCheck.error ?? 'Invalid email address.');
+      return;
+    }
     setBusy(true);
     try {
       await updatePatientDetails(hospitalId, patient.id, {
         firstName, fatherName, grandfatherName, birthDate: birthDate || null,
-        sex, phone, region, woreda, faydaFin: faydaFin || null, payerType, payerNumber,
+        sex, phone, email: email.trim().toLowerCase(), region, woreda, faydaFin: faydaFin || null, payerType, payerNumber,
       });
       setEditing(false);
       onUpdated(`Updated ${patient.mrn}. App card synced with hospital's version.`);
@@ -103,6 +115,24 @@ export default function PatientDetailDrawer({
       const msg = e instanceof Error ? e.message : 'Update failed.';
       setLocalErr(msg);
       onSyncError(msg, () => void handleSaveEdit());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendAppInvite = async () => {
+    setLocalErr('');
+    setBusy(true);
+    try {
+      const res = await sendPatientInvite(hospitalId, patient.id, {
+        email: email.trim().toLowerCase() || patient.email || undefined,
+        phone: phone.trim() || patient.phone || undefined,
+        includeActivationCode: patient.app_status !== 'linked',
+      });
+      setInviteInfo(res.invite);
+      onUpdated(`Invite processed for ${patient.mrn} (Email: ${res.invite.emailStatus}, SMS: ${res.invite.smsStatus}).`);
+    } catch (e) {
+      setLocalErr(e instanceof Error ? e.message : 'Could not send app invite.');
     } finally {
       setBusy(false);
     }
@@ -207,6 +237,31 @@ export default function PatientDetailDrawer({
             </div>
           )}
 
+          {inviteInfo && (
+            <div className="space-y-2 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-3 text-[11px]">
+              <div className="flex flex-wrap gap-2 font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[#1E293B]">
+                  <Mail className="h-3 w-3" /> Email: {inviteInfo.emailStatus}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[#1E293B]">
+                  <MessageSquare className="h-3 w-3 text-[#15803D]" /> SMS: {inviteInfo.smsStatus}
+                </span>
+              </div>
+              {inviteInfo.smsMessage && <p className="text-[#C2410C]">{inviteInfo.smsMessage}</p>}
+              {inviteInfo.activationCode && (
+                <p className="font-mono font-bold text-[#1D4ED8]">One-time code: {inviteInfo.activationCode}</p>
+              )}
+              <div className="rounded-lg border border-[#E2E8F0] bg-white p-2 text-[#1E293B]">{inviteInfo.amharicSmsText}</div>
+              <button
+                type="button"
+                onClick={() => void navigator.clipboard?.writeText(inviteInfo.amharicSmsText)}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#582BE8] px-2.5 py-1 font-semibold text-white"
+              >
+                <Copy className="h-3 w-3" /> Copy Amharic SMS
+              </button>
+            </div>
+          )}
+
           {/* Action toolbar */}
           <div className="flex flex-wrap gap-2">
             {canEdit && patient.status !== 'merged' && (
@@ -217,6 +272,11 @@ export default function PatientDetailDrawer({
             <button type="button" onClick={() => onPrintCard(patient)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] px-3 py-1.5 font-semibold text-[#1E293B]">
               <Printer className="h-3.5 w-3.5" /> Print card
             </button>
+            {canVerifyApp && patient.status !== 'merged' && patient.status !== 'deceased' && (
+              <button type="button" disabled={busy} onClick={() => void handleSendAppInvite()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3 py-1.5 font-semibold text-white">
+                <Mail className="h-3.5 w-3.5" /> Send App Invite (Email &amp; SMS)
+              </button>
+            )}
             {canVerifyApp && patient.app_status !== 'linked' && patient.status !== 'merged' && patient.status !== 'deceased' && (
               <button type="button" disabled={busy} onClick={() => void handleSendCode()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#582BE8] px-3 py-1.5 font-semibold text-white">
                 <KeyRound className="h-3.5 w-3.5" /> {patient.app_status === 'invited' ? 'Resend code' : 'Send code'}
@@ -257,6 +317,7 @@ export default function PatientDetailDrawer({
                 </select>
                 <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (for app invite)" className="col-span-2 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
                 <input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Region" className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
                 <input value={woreda} onChange={(e) => setWoreda(e.target.value)} placeholder="Woreda" className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
                 <input value={faydaFin} onChange={(e) => setFaydaFin(e.target.value.replace(/\D/g, '').slice(0, 12))} placeholder="Fayda FIN (12 digits)" className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5" />
@@ -275,10 +336,12 @@ export default function PatientDetailDrawer({
                 <div><span className="text-[#64748B]">Sex / Age:</span> <strong>{patient.sex}, {patient.age_years}y</strong></div>
                 <div><span className="text-[#64748B]">Birth date:</span> <strong>{patient.birth_date || 'Estimated'}</strong></div>
                 <div><span className="text-[#64748B]">Phone:</span> <strong>{patient.phone || '—'}</strong></div>
+                <div><span className="text-[#64748B]">Email:</span> <strong>{patient.email || '—'}</strong></div>
                 <div><span className="text-[#64748B]">Fayda FIN:</span> <strong>{patient.fayda_fin || '—'}</strong></div>
                 <div><span className="text-[#64748B]">Payer:</span> <strong>{PAYER_LABELS[patient.payer_type]}</strong></div>
                 <div><span className="text-[#64748B]">Address:</span> <strong>{[patient.region, patient.subcity_zone, patient.woreda].filter(Boolean).join(', ') || '—'}</strong></div>
                 <div><span className="text-[#64748B]">Emergency:</span> <strong>{patient.emergency_contact_phone || '—'}</strong></div>
+                <div><span className="text-[#64748B]">Invite status:</span> <strong>Email: {patient.invite_email_status ?? 'none'} · SMS: {patient.invite_sms_status ?? 'none'}</strong></div>
                 <div><span className="text-[#64748B]">Card prints:</span> <strong>{patient.card_printed_count}</strong></div>
               </div>
             </div>
