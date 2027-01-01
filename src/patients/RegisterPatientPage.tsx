@@ -5,6 +5,7 @@ import {
   Baby,
   CheckCircle2,
   Copy,
+  CreditCard,
   KeyRound,
   Mail,
   MessageSquare,
@@ -15,13 +16,14 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { OnboardingConfiguration } from '../lib/onboarding/types';
-import { callPatientAdmin, sendPatientInvite } from './patientsApi';
+import { callPatientAdmin, lookupPatientByFaydaFin, sendPatientInvite } from './patientsApi';
 import {
   buildAmharicInviteSmsPreview,
   MODULE6_COLORS,
   PAYER_LABELS,
   validateFaydaFin,
   validateOptionalEmail,
+  type FinPortalLookupResult,
   type MatchCandidate,
   type PatientInviteResult,
   type PatientRecordM6,
@@ -69,6 +71,11 @@ export default function RegisterPatientPage({
   const depts = config.organization?.departments ?? [];
 
   const [step, setStep] = useState<'search' | 'form' | 'done'>(mode === 'reception' ? 'search' : 'form');
+  const [finQuery, setFinQuery] = useState('');
+  const [finLookupBusy, setFinLookupBusy] = useState(false);
+  const [finLookupResult, setFinLookupResult] = useState<FinPortalLookupResult | null>(null);
+  const [loadedFromSource, setLoadedFromSource] = useState<'mobile_app' | 'patient_account' | null>(null);
+  const [mobileAppUserId, setMobileAppUserId] = useState<string | null>(null);
   const [preSearch, setPreSearch] = useState('');
   const [clientRequestId] = useState(() => `reg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
@@ -145,6 +152,64 @@ export default function RegisterPatientPage({
     downloadUrl: inviteResult?.downloadUrl,
   });
 
+  const handleLookupFin = async () => {
+    const digits = finQuery.replace(/\D/g, '').slice(0, 12);
+    setError(null);
+    setFinLookupResult(null);
+    if (digits.length !== 12) {
+      setError('Enter the 12-digit National ID (Fayda FIN) to look up.');
+      return;
+    }
+    setFinLookupBusy(true);
+    try {
+      const res = await lookupPatientByFaydaFin(hospitalId, digits);
+      setFinLookupResult(res);
+      if (!res.found) {
+        setIdType('fayda_fin');
+        setFaydaFin(digits);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not look up National ID right now.');
+    } finally {
+      setFinLookupBusy(false);
+    }
+  };
+
+  const applyFetchedPrefill = (res: FinPortalLookupResult) => {
+    const p = res.prefill;
+    if (!p) return;
+    setFirstName(p.firstName || '');
+    setFatherName(p.fatherName || '');
+    setGrandfatherName(p.grandfatherName || '');
+    setFullNameAmharic(p.fullNameAmharic || '');
+    if (p.sex === 'Male' || p.sex === 'Female') setSex(p.sex);
+    setBirthDate(p.birthDate || '');
+    setBirthDateEstimated(Boolean(p.birthDateEstimated));
+    setPhone(p.phone || '');
+    setEmail(p.email || '');
+    setRegion(p.region || '');
+    setSubcityZone(p.subcityZone || '');
+    setWoreda(p.woreda || '');
+    setKebele(p.kebele || '');
+    setHouseNumber(p.houseNumber || '');
+    setIdType('fayda_fin');
+    setFaydaFin(p.faydaFin || finQuery.replace(/\D/g, '').slice(0, 12));
+    setPassportNumber(p.passportNumber || '');
+    setEmergencyContactName(p.emergencyContactName || '');
+    setEmergencyContactRelation(p.emergencyContactRelation || '');
+    setEmergencyContactPhone(p.emergencyContactPhone || '');
+    setPayerType(p.payerType || 'self');
+    setPayerNumber(p.payerNumber || '');
+    setPayerExpiry(p.payerExpiry || '');
+    setPreferredLanguage(p.preferredLanguage || 'am');
+    setDisabilityNotes(p.disabilityNotes || '');
+    setNeedsInterpreter(Boolean(p.needsInterpreter));
+    setMobileAppUserId(res.source === 'mobile_app' ? (res.mobileAppUserId ?? null) : null);
+    setLoadedFromSource(res.source === 'mobile_app' ? 'mobile_app' : 'patient_account');
+    setSendInvite(res.source !== 'mobile_app');
+    setStep('form');
+  };
+
   const handleSubmit = async (allowPossibleDuplicate = false) => {
     setError(null);
     if (!isEmergency) {
@@ -216,6 +281,7 @@ export default function RegisterPatientPage({
         includeActivationCode: sendInvite,
         department,
         allowPossibleDuplicate,
+        ...(mobileAppUserId ? { mobileAppUserId } : {}),
       });
 
       if (res.duplicateWarning) {
@@ -267,6 +333,10 @@ export default function RegisterPatientPage({
     setPhone('');
     setEmail('');
     setFaydaFin('');
+    setFinQuery('');
+    setFinLookupResult(null);
+    setLoadedFromSource(null);
+    setMobileAppUserId(null);
     setPassportNumber('');
     setStep(mode === 'reception' ? 'search' : 'form');
   };
@@ -320,40 +390,160 @@ export default function RegisterPatientPage({
         </div>
       )}
 
-      {/* STEP 1 — SEARCH FIRST */}
+      {/* STEP 1 — NATIONAL ID (FAYDA FIN) FIRST */}
       {step === 'search' && (
-        <div className="mx-auto max-w-3xl space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
-          <div>
-            <h2 className="text-base font-bold text-[#16132b]">Search existing records first</h2>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Prevent duplicates by checking name, MRN, phone, email, or 12-digit Fayda FIN before issuing a new MRN.
-            </p>
-          </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-            <input
-              value={preSearch}
-              onChange={(e) => setPreSearch(e.target.value)}
-              placeholder="Type name, MRN, phone, email, or Fayda FIN…"
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8F9FD] py-2.5 pl-10 pr-4 text-sm focus:border-[#582BE8] focus:outline-none"
-            />
-          </div>
-          {preMatches.length > 0 && (
-            <div className="space-y-2">
-              {preMatches.map((m) => (
-                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-4 py-3 text-xs">
-                  <div>
-                    <p className="font-bold text-[#16132b]">{m.full_name} <span className="font-mono text-[#582BE8]">({m.mrn})</span></p>
-                    <p className="text-[#9A3412]">{m.sex} · {m.age_years}y · {m.phone || 'No phone'}{m.email ? ` · ${m.email}` : ''}</p>
-                  </div>
-                  <button type="button" onClick={onBack} className="rounded-lg border border-[#FED7AA] bg-white px-3 py-1.5 font-semibold text-[#C2410C]">
-                    Open existing
-                  </button>
-                </div>
-              ))}
+        <div className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+          {/* Primary: 12-digit National ID (Fayda FIN) Lookup */}
+          <div className="space-y-3 rounded-2xl border-2 border-[#DDD6FE] bg-[#F6F5FF] p-5">
+            <div className="flex items-start gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: accent }}>
+                <CreditCard className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-[#16132b]">1. Look up National ID (Fayda FIN) first</h2>
+                <p className="mt-0.5 text-xs text-[#475569]">
+                  If the patient already registered here or in the CuraNet app, enter their 12-digit Fayda FIN to fetch their details automatically.
+                </p>
+              </div>
             </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2">
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={finQuery}
+                onChange={(e) => {
+                  setFinQuery(e.target.value.replace(/\D/g, '').slice(0, 12));
+                  setFinLookupResult(null);
+                  setError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && finQuery.length === 12) void handleLookupFin();
+                }}
+                placeholder="Enter 12-digit Fayda FIN (e.g. 123456789012)"
+                className="min-w-[240px] flex-1 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 font-mono text-sm tracking-wider focus:border-[#582BE8] focus:outline-none"
+                maxLength={12}
+              />
+              <button
+                type="button"
+                disabled={finLookupBusy || finQuery.length !== 12}
+                onClick={() => void handleLookupFin()}
+                className="inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                style={{ backgroundColor: accent }}
+              >
+                <Search className="h-3.5 w-3.5" />
+                {finLookupBusy ? 'Searching…' : 'Look up National ID'}
+              </button>
+            </div>
+
+            {/* Already registered at THIS hospital */}
+            {finLookupResult?.found && finLookupResult.source === 'this_hospital' && finLookupResult.patient && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-4 py-3 text-xs">
+                <div>
+                  <p className="font-bold text-[#16132b]">
+                    Already registered at {hospitalName}: {finLookupResult.patient.full_name}{' '}
+                    <span className="font-mono text-[#582BE8]">({finLookupResult.patient.mrn})</span>
+                  </p>
+                  <p className="text-[#9A3412]">
+                    {finLookupResult.patient.sex} · {finLookupResult.patient.age_years}y · {finLookupResult.patient.phone || 'No phone'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="rounded-lg border border-[#FED7AA] bg-white px-3 py-1.5 font-semibold text-[#C2410C]"
+                >
+                  Open existing patient
+                </button>
+              </div>
+            )}
+
+            {/* Found in CuraNet Mobile App / Central Portal account */}
+            {finLookupResult?.found && finLookupResult.source !== 'this_hospital' && finLookupResult.prefill && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-xs">
+                <div>
+                  <p className="font-bold text-[#15803D]">
+                    Found CuraNet registration via National ID ({finLookupResult.source === 'mobile_app' ? 'Mobile App' : 'Central Account'})
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[#16132b]">
+                    {finLookupResult.prefill.fullName} · {finLookupResult.prefill.sex || '—'} · {finLookupResult.prefill.birthDate || '—'}
+                  </p>
+                  <p className="text-[#475569]">
+                    {finLookupResult.prefill.phone || 'No phone'}
+                    {finLookupResult.prefill.email ? ` · ${finLookupResult.prefill.email}` : ''}
+                    {finLookupResult.prefill.region ? ` · ${finLookupResult.prefill.region}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyFetchedPrefill(finLookupResult)}
+                  className="rounded-lg bg-[#15803D] px-4 py-2 font-semibold text-white"
+                >
+                  Fetch details &amp; continue
+                </button>
+              </div>
+            )}
+
+            {/* Not found — pre-fills FIN into the new registration form */}
+            {finLookupResult && !finLookupResult.found && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-xs">
+                <div className="text-[#475569]">
+                  <p className="font-semibold text-[#16132b]">No record found yet for FIN {finQuery}</p>
+                  {finLookupResult.mobileLookupUnreachable ? (
+                    <p className="text-[#C2410C]">Could not reach the mobile app lookup server. You can still register manually below.</p>
+                  ) : !finLookupResult.mobileLookupConfigured ? (
+                    <p className="text-[#64748B]">Checked {hospitalName} &amp; central accounts (mobile bridge URL not set yet).</p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdType('fayda_fin');
+                    setFaydaFin(finQuery);
+                    setStep('form');
+                  }}
+                  className="rounded-lg px-3.5 py-2 font-semibold text-white"
+                  style={{ backgroundColor: accent }}
+                >
+                  Register with this ID
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Secondary: Search without National ID */}
+          <div className="space-y-3 border-t border-[#E2E8F0] pt-4">
+            <div>
+              <h3 className="text-sm font-bold text-[#16132b]">2. No National ID? Search by name, MRN, phone, or email</h3>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Always check existing hospital records before issuing a new MRN.
+              </p>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <input
+                value={preSearch}
+                onChange={(e) => setPreSearch(e.target.value)}
+                placeholder="Type name, MRN, phone, or email…"
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8F9FD] py-2.5 pl-10 pr-4 text-sm focus:border-[#582BE8] focus:outline-none"
+              />
+            </div>
+            {preMatches.length > 0 && (
+              <div className="space-y-2">
+                {preMatches.map((m) => (
+                  <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-4 py-3 text-xs">
+                    <div>
+                      <p className="font-bold text-[#16132b]">{m.full_name} <span className="font-mono text-[#582BE8]">({m.mrn})</span></p>
+                      <p className="text-[#9A3412]">{m.sex} · {m.age_years}y · {m.phone || 'No phone'}{m.email ? ` · ${m.email}` : ''}</p>
+                    </div>
+                    <button type="button" onClick={onBack} className="rounded-lg border border-[#FED7AA] bg-white px-3 py-1.5 font-semibold text-[#C2410C]">
+                      Open existing
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onBack} className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-xs font-semibold text-[#1E293B]">
               Cancel
             </button>
@@ -373,6 +563,13 @@ export default function RegisterPatientPage({
       {step === 'form' && (
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="space-y-5 lg:col-span-2">
+            {loadedFromSource && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-xs text-[#15803D]">
+                <span className="font-semibold">
+                  Loaded patient details via National ID ({loadedFromSource === 'mobile_app' ? 'CuraNet Mobile App' : 'Central Account'}). Verify with the patient&apos;s physical ID before saving.
+                </span>
+              </div>
+            )}
             {dupCandidates && (
               <div className="space-y-2 rounded-2xl border border-[#FED7AA] bg-[#FFF7ED] p-4 text-xs">
                 <p className="flex items-center gap-1.5 font-bold text-[#C2410C]">

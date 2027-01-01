@@ -68,6 +68,46 @@ export interface PatientInviteResult {
   hospitalName: string;
 }
 
+export interface FinPortalLookupPrefill {
+  firstName: string;
+  fatherName: string;
+  grandfatherName: string;
+  fullName: string;
+  fullNameAmharic: string;
+  sex: 'Female' | 'Male' | '';
+  birthDate: string;
+  birthDateEstimated: boolean;
+  phone: string;
+  email: string;
+  region: string;
+  subcityZone: string;
+  woreda: string;
+  kebele: string;
+  houseNumber: string;
+  faydaFin: string;
+  passportNumber: string;
+  emergencyContactName: string;
+  emergencyContactRelation: string;
+  emergencyContactPhone: string;
+  payerType: PayerType;
+  payerNumber: string;
+  payerExpiry: string;
+  preferredLanguage: string;
+  disabilityNotes: string;
+  needsInterpreter: boolean;
+}
+
+export interface FinPortalLookupResult {
+  found: boolean;
+  source?: 'this_hospital' | 'patient_account' | 'mobile_app';
+  patient?: PatientRecordM6;
+  mobileAppUserId?: string | null;
+  patientAccountId?: string | null;
+  prefill?: FinPortalLookupPrefill;
+  mobileLookupConfigured?: boolean;
+  mobileLookupUnreachable?: boolean;
+}
+
 export interface LinkRequestRow {
   id: string;
   hospital_id: string;

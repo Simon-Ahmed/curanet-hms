@@ -110,6 +110,17 @@ export async function loadPatientsWorkspace(
   };
 }
 
+export async function lookupPatientByFaydaFin(
+  hospitalId: string,
+  faydaFin: string,
+): Promise<import('./types').FinPortalLookupResult> {
+  return callPatientAdmin<import('./types').FinPortalLookupResult>({
+    action: 'lookup_by_fayda_fin',
+    hospitalId,
+    faydaFin: faydaFin.replace(/\D/g, '').slice(0, 12),
+  });
+}
+
 export async function verifyAppRequest(hospitalId: string, requestId: string) {
   return callPatientAdmin<{ request: LinkRequestRow; candidates: MatchCandidate[] }>({
     action: 'verify_request',
