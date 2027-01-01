@@ -1024,16 +1024,19 @@ export function LabTab({
                   {ord.status === 'collected' && (
                     <p className="mt-1 text-emerald-700">Collected by {ord.collected_by_name} at {ord.collected_at ? new Date(ord.collected_at).toLocaleString() : ''}</p>
                   )}
-                  {ord.status === 'verified' && (
+                  {(ord.status === 'verified' || ord.status === 'released') && (
                     <div className="mt-1.5">
-                      <p className={`font-semibold ${ord.result_flag === 'critical' ? 'text-red-700' : 'text-[#16132b]'}`}>
-                        Verified Result: {ord.result_text} ({ord.result_flag?.toUpperCase()})
+                      <p className={`font-semibold ${ord.result_flag === 'critical' ? 'text-red-700' : 'text-[#15803D]'}`}>
+                        {ord.status === 'released' ? 'Released Result' : 'Verified Result'}: {ord.result_text} ({ord.result_flag?.toUpperCase()})
                       </p>
                       <p className="text-[10px] text-[#7c7696]">Verified by {ord.verified_by_name}</p>
                       {ord.critical_ack_at && (
                         <p className="mt-0.5 text-emerald-700">✓ Critical acknowledged by {ord.critical_ack_by_name}</p>
                       )}
                     </div>
+                  )}
+                  {ord.status === 'rejected' && (
+                    <p className="mt-1 font-semibold text-[#DC2626]">Rejected{ord.rejected_reason ? `: ${ord.rejected_reason}` : ''}</p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1062,7 +1065,7 @@ export function LabTab({
                   >
                     <Printer className="h-3.5 w-3.5" /> Label
                   </button>
-                  {ord.status === 'verified' && ord.result_flag === 'critical' && !ord.critical_ack_at && (
+                  {(ord.status === 'verified' || ord.status === 'released') && ord.result_flag === 'critical' && !ord.critical_ack_at && (
                     <button
                       type="button"
                       onClick={async () => {

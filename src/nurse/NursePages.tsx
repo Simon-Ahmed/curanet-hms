@@ -701,14 +701,15 @@ export function NurseLabPage({ actor, onOpenPatient }: Pick<NurseCommonProps, 'a
               <button type="button" onClick={() => onOpenPatient(ord.patient_id, 'laboratory')} className="text-left text-sm font-bold text-[#16132b] hover:text-[#582BE8]">
                 {ord.test_name} — {ord.patient?.full_name}
               </button>
-              <p className="text-[#6b6485]"><span className="font-mono text-[#582BE8]">{ord.barcode}</span> · {ord.specimen_type} · Status: <strong className="uppercase">{ord.status}</strong></p>
-              {ord.status === 'verified' && <p className={`mt-1 font-semibold ${ord.result_flag === 'critical' ? 'text-red-700' : 'text-[#16132b]'}`}>Verified: {ord.result_text}</p>}
+              <p className="text-[#6b6485]"><span className="font-mono text-[#582BE8]">{ord.barcode}</span> · {ord.specimen_type} · Status: <strong className="uppercase">{ord.status.replace('_', ' ')}</strong></p>
+              {(ord.status === 'verified' || ord.status === 'released') && <p className={`mt-1 font-semibold ${ord.result_flag === 'critical' ? 'text-red-700' : 'text-[#15803D]'}`}>{ord.status === 'released' ? 'Released' : 'Verified'}: {ord.result_text}</p>}
+              {ord.status === 'rejected' && <p className="mt-1 font-semibold text-[#DC2626]">Rejected{ord.rejected_reason ? `: ${ord.rejected_reason}` : ''}</p>}
             </div>
             <div className="flex gap-2">
               {ord.status === 'ordered' && (
                 <button type="button" onClick={async () => { await collectLabSample(actor, ord.id); setLabelTarget(ord); setFeedback({ kind: 'success', msg: 'Marked Collected.' }); await load(); }} className="rounded-xl bg-[#582BE8] px-3 py-1.5 font-semibold text-white">Collect Sample</button>
               )}
-              {ord.status === 'verified' && ord.result_flag === 'critical' && !ord.critical_ack_at && (
+              {(ord.status === 'verified' || ord.status === 'released') && ord.result_flag === 'critical' && !ord.critical_ack_at && (
                 <button type="button" onClick={async () => { await acknowledgeCriticalLab(actor, ord.id); setFeedback({ kind: 'success', msg: 'Critical result acknowledged.' }); await load(); }} className="rounded-xl bg-red-600 px-3 py-1.5 font-semibold text-white">Acknowledge Critical</button>
               )}
             </div>

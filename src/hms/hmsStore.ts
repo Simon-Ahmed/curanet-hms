@@ -127,7 +127,6 @@ function keyFor(hospitalId: string) {
 }
 
 function seedData(config: OnboardingConfiguration): HmsStoreData {
-  const labSections = config.services?.details?.laboratory?.sections ?? ['Haematology', 'Chemistry'];
   const modalities = config.services?.details?.imaging?.modalities ?? ['X-ray', 'Ultrasound'];
   const pharmLocations = config.services?.details?.pharmacy?.locations ?? ['Main Pharmacy'];
   const wards = config.services?.details?.inpatient?.wards ?? [];
@@ -140,10 +139,7 @@ function seedData(config: OnboardingConfiguration): HmsStoreData {
   return {
     patients: [],
     appointments: [],
-    labOrders: [
-      { id: 'LAB-401', patientName: 'Abebe Bekele', mrn: 'MRN-10021', section: labSections[0] ?? 'Haematology', test: 'Complete Blood Count (CBC)', priority: 'Routine', status: 'Processing' },
-      { id: 'LAB-402', patientName: 'Meron Tadesse', mrn: 'MRN-10022', section: labSections[1] ?? labSections[0] ?? 'Chemistry', test: 'Blood Glucose (FBS)', priority: 'Urgent', status: 'Ordered' },
-    ],
+    labOrders: [],
     imagingOrders: [
       { id: 'IMG-201', patientName: 'Dawit Girma', mrn: 'MRN-10023', modality: modalities[0] ?? 'X-ray', study: 'Chest X-Ray (PA)', status: 'Scheduled' },
       { id: 'IMG-202', patientName: 'Meron Tadesse', mrn: 'MRN-10022', modality: modalities[1] ?? modalities[0] ?? 'Ultrasound', study: 'Abdominal Ultrasound', status: 'In Progress' },
@@ -170,12 +166,13 @@ export function loadHmsStore(hospitalId: string, config: OnboardingConfiguration
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<HmsStoreData>;
       const seeded = seedData(config);
-      // Clear legacy local patients/appointments/invoices/approvals — now live in Supabase!
+      // Clear legacy local patients/appointments/labOrders/invoices/approvals — now live in Supabase!
       return {
         ...seeded,
         ...parsed,
         patients: [],
         appointments: [],
+        labOrders: [],
         invoices: [],
         approvals: [],
       };
