@@ -86,7 +86,6 @@ import { EnterpriseComingSoonPanel } from '../nurse/ClinicalUi';
 import {
   NurseDashboard,
   NurseInpatientPage,
-  NurseLabPage,
   NursePatientsPage,
   NursePharmacyPage,
   NurseQueuePage,
@@ -501,8 +500,14 @@ export default function HmsApp() {
         if (!result.overview) result.overview = { view: true, create: false, edit: false, approve: false, export: false };
       }
       // Cashiers with laboratory.view_charges can open /hms/laboratory in Charges-only mode (zero results exposed!)
+      // Still respects Plan + Hospital module entitlement (no bypass when Laboratory is disabled/outside plan).
       if (!result.laboratory && granularComputed.allowedPermissionIds.has('laboratory.view_charges')) {
-        result.laboratory = { view: true, create: false, edit: false, approve: false, export: false };
+        const labMod = catalogue.find((m) => m.id === 'laboratory');
+        const labPlanOk = labMod ? (labMod.is_core || (labMod.status === 'ready' && allowedByPlan.has('laboratory'))) : false;
+        const labHospOk = labMod ? (labMod.is_core || selectedByHospital.has('laboratory')) : false;
+        if (labPlanOk && labHospOk) {
+          result.laboratory = { view: true, create: false, edit: false, approve: false, export: false };
+        }
       }
       return result;
     }
@@ -788,7 +793,12 @@ export default function HmsApp() {
         case 'nursing':
           return <NurseWorkstationPage actor={clinicalActor} locations={nurseLocations} onOpenPatient={openPatient} />;
         case 'laboratory':
-          return <NurseLabPage actor={clinicalActor} onOpenPatient={openPatient} />;
+          return (
+            <LaboratoryModulePage
+              {...pageProps}
+              grantedPermissionIds={granularComputed?.allowedPermissionIds ?? null}
+            />
+          );
         case 'pharmacy':
           return <NursePharmacyPage actor={clinicalActor} onOpenPatient={openPatient} />;
         default:
