@@ -124,7 +124,7 @@ export const FALLBACK_MODULE_CATALOGUE: ModuleCatalogItem[] = [
 
   // Finance (3)
   { id: 'billing', name: 'Billing and cashier', group_name: 'Finance', description: 'Invoices, cash points, ETB tax, receipts and payments.', dependencies: [], is_core: true, status: 'ready', sort_order: 610 },
-  { id: 'insurance', name: 'Insurance and claims', group_name: 'Finance', description: 'Payers (NHIF, CBHI, private), eligibility and claims.', dependencies: ['billing'], is_core: false, status: 'ready', sort_order: 620 },
+  { id: 'insurance', name: 'Insurance and claims', group_name: 'Finance', description: 'Payers (social health insurance, CBHI, private), eligibility and claims.', dependencies: ['billing'], is_core: false, status: 'ready', sort_order: 620 },
   { id: 'accounting', name: 'Accounting', group_name: 'Finance', description: 'General ledger, journals, chart of accounts and reconciliation.', dependencies: ['billing'], is_core: false, status: 'coming_soon', sort_order: 630 },
 
   // Operations (6)

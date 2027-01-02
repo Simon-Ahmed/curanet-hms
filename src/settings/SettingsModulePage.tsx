@@ -47,6 +47,7 @@ import {
   SaveActionButton,
   UnsavedBadge,
 } from './SettingsUi';
+import VisitFlowSettingsCard from '../visits/VisitFlowSettingsCard';
 
 type SettingsSection =
   | 'identity'
@@ -825,6 +826,11 @@ export default function SettingsModulePage({
                     />
                   </div>
                 </div>
+                <VisitFlowSettingsCard
+                  hospitalId={hospital.id}
+                  expectedVersion={data.settings.version}
+                  onSaved={() => { void refresh(); onSettingsChanged?.(); }}
+                />
               </div>
             )}
 

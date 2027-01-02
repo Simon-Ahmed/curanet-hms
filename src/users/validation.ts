@@ -43,7 +43,7 @@ export const JOB_TITLES_BY_ROLE: Record<string, string[]> = {
   anaesthetist: ['Anaesthetist', 'Senior Anaesthetist', 'Nurse Anaesthetist'],
   hr_officer: ['HR Officer', 'HR Manager', 'Payroll Officer', 'Recruitment Officer'],
   store_keeper: ['Store Keeper', 'Senior Store Keeper', 'Supply Clerk', 'Central Store Supervisor'],
-  insurance_officer: ['Insurance Officer', 'Claims Specialist', 'NHIF / CBHI Liaison Officer'],
+  insurance_officer: ['Insurance Officer', 'Claims Specialist', 'Social Health Insurance / CBHI Liaison Officer'],
   accountant: ['Accountant', 'Senior Accountant', 'Billing & Reconciliation Officer'],
   records_officer: ['Health Information Officer', 'Medical Records Officer', 'HMIS / DHIS2 Officer', 'Archive Clerk'],
   department_head: ['Department Head', 'Clinical Unit Lead', 'Matron / Chief Nursing Officer'],

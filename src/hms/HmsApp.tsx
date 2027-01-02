@@ -94,6 +94,8 @@ import {
   NurseWorkstationPage,
 } from '../nurse/NursePages';
 import { ENTERPRISE_MODULE_IDS } from '../nurse/types';
+import VisitQueueBoard from '../visits/VisitQueueBoard';
+import VisitDetailPage from '../visits/VisitDetailPage';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -715,6 +717,8 @@ export default function HmsApp() {
   const patientRouteMatch = location.pathname.match(/^\/hms\/patient\/([^/]+)/);
   const routePatientId = patientRouteMatch ? patientRouteMatch[1] : null;
   const routePatientTab = new URLSearchParams(location.search).get('tab') ?? undefined;
+  const visitRouteMatch = location.pathname.match(/^\/hms\/visit\/([^/]+)/);
+  const routeVisitId = visitRouteMatch ? visitRouteMatch[1] : null;
 
   const isNurseRole = ['nurse', 'registered_nurse', 'staff_nurse', 'ward_nurse', 'triage_nurse', 'midwife'].includes(
     activeRole.id.toLowerCase(),
@@ -739,8 +743,24 @@ export default function HmsApp() {
     setMobileOpen(false);
     navigate(`/hms/patient/${patientId}${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`);
   };
+  const openVisit = (visitId: string) => {
+    setMobileOpen(false);
+    navigate(`/hms/visit/${visitId}`);
+  };
 
   const renderMain = () => {
+    if (routeVisitId) {
+      return (
+        <VisitDetailPage
+          hospitalId={hospital.id}
+          visitId={routeVisitId}
+          config={effectiveConfig}
+          activeRoleId={activeRole.id}
+          brandColor={brandColor}
+          onBack={() => navigate('/hms/outpatient')}
+        />
+      );
+    }
     if (routePatientId) {
       return (
         <PatientWorkspace
@@ -777,8 +797,9 @@ export default function HmsApp() {
           return <NurseDashboard actor={clinicalActor} locations={nurseLocations} effectivePermissions={effectivePermissions} onOpenPatient={openPatient} />;
         case 'patient_registration':
         case 'medical_records':
-        case 'outpatient':
           return <NursePatientsPage actor={clinicalActor} onOpenPatient={openPatient} />;
+        case 'outpatient':
+          return <VisitQueueBoard {...pageProps} onOpenVisit={openVisit} />;
         case 'appointments':
           return <NurseQueuePage actor={clinicalActor} effectivePermissions={effectivePermissions} onOpenPatient={openPatient} />;
         case 'triage':
@@ -804,6 +825,8 @@ export default function HmsApp() {
         return <DashboardPage {...pageProps} />;
       case 'patient_registration':
         return <PatientsModulePage {...pageProps} />;
+      case 'outpatient':
+        return <VisitQueueBoard {...pageProps} onOpenVisit={openVisit} />;
       case 'appointments':
         return <LiveAppointmentsPage {...pageProps} />;
       case 'laboratory':

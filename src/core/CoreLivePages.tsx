@@ -42,6 +42,7 @@ import {
   type LiveInvoiceRow,
   type ServicePriceRow,
 } from './coreLogic';
+import VisitFeeQueueBanner from '../visits/VisitFeeQueueBanner';
 
 function escapeHtml(v: unknown): string {
   return String(v ?? '')
@@ -846,6 +847,7 @@ export function LiveBillingPage({
       </div>
 
       <Notice msg={notice} onClose={() => setNotice(null)} />
+      <VisitFeeQueueBanner hospitalId={hospital.id} />
       {error && (
         <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#DC2626]">
           Couldn&apos;t load billing: {error}
