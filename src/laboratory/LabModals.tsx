@@ -1059,7 +1059,7 @@ export function ReceiveReagentModal({
   );
 }
 
-/* ─── 9. Simple Branded Confirm Modal (never window.confirm!) ────────────── */
+/* ─── 9. Simple Branded Confirm Modal (in-app, no native browser dialogs) ─── */
 export function LabConfirmModal({
   title,
   message,

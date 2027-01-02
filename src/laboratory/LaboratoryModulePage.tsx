@@ -185,20 +185,33 @@ export default function LaboratoryModulePage({
     return () => clearInterval(t);
   }, []);
 
-  // Supabase Realtime sync across all 8 lab tables!
+  // Supabase Realtime sync across lab tables + live hospital settings (policy/counselling changes).
+  // Debounce bursts (e.g. order+sample+result writes) and always clean up channel on unmount.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLoad = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void load();
+      }, 350);
+    };
     const ch = supabase
       .channel(`m10-lab-${hospital.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_orders', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'samples', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_results', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'result_versions', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'critical_notifications', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_tests', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quality_checks', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reagent_batches', filter: `hospital_id=eq.${hospital.id}` }, () => { void load(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_orders', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'samples', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_results', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'result_versions', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'critical_notifications', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_tests', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quality_checks', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reagent_batches', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hospital_settings', filter: `hospital_id=eq.${hospital.id}` }, scheduleLoad)
       .subscribe();
-    return () => { void supabase.removeChannel(ch); };
+    return () => {
+      if (timer) clearTimeout(timer);
+      void supabase.removeChannel(ch);
+    };
   }, [hospital.id, load]);
 
   const runAction = async (body: Record<string, unknown>, okMessage: string, after?: () => void) => {
