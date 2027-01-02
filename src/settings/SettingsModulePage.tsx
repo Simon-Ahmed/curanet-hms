@@ -108,7 +108,9 @@ export default function SettingsModulePage({
   // Department rename & head modal
   const [renameModal, setRenameModal] = useState<{ dept: HospitalDepartmentRow; newName: string; reason: string } | null>(null);
   const [headModal, setHeadModal] = useState<{ dept: HospitalDepartmentRow; headStaffId: string; reason: string } | null>(null);
-  const [feeModal, setFeeModal] = useState<{ dept: HospitalDepartmentRow; description: string; serviceCode: string; amountEtb: string; reason: string } | null>(null);
+  const [feeModal, setFeeModal] = useState<{ dept: HospitalDepartmentRow; description: string; serviceCode: string; amountEtb: string; departmentKind: 'medical' | 'support' | 'admin'; reason: string } | null>(null);
+  const [addDeptModal, setAddDeptModal] = useState<{ name: string; description: string; branchCode: string; departmentKind: 'medical' | 'support' | 'admin'; amountEtb: string; headStaffId: string; reason: string } | null>(null);
+  const [modalErr, setModalErr] = useState<string | null>(null);
 
   // Beds
   const [newBeds, setNewBeds] = useState({ wardName: 'Medical Ward A', prefix: 'Bed', count: 2, branchCode: 'main' });
@@ -193,6 +195,7 @@ export default function SettingsModulePage({
     inFlightRef.current = true;
     setSavingKey(key);
     setBanner(null);
+    setModalErr(null);
     try {
       const res = await callSettingsAdmin<{
         settings?: SettingsWorkspaceData['settings'];
@@ -219,9 +222,11 @@ export default function SettingsModulePage({
       return true;
     } catch (e) {
       const err = e as Error & { status?: number };
+      const msgText = err.message || 'Save failed. Nothing was changed.';
+      setModalErr(msgText);
       setBanner({
         kind: 'err',
-        text: err.message || 'Save failed. Nothing was changed.',
+        text: msgText,
         conflict: err.status === 409,
       });
       return false;
@@ -568,68 +573,187 @@ export default function SettingsModulePage({
             )}
 
             {/* 3. DEPARTMENTS & HEADS */}
-            {section === 'departments' && data && (
-              <div className="space-y-4">
-                <div className="overflow-hidden rounded-[12px] border border-[#E2E8F0] bg-white">
-                  <div className="border-b border-[#E2E8F0] px-6 py-4">
-                    <h2 className="text-base font-bold text-[#1E293B]">Departments &amp; Heads</h2>
-                    <p className="text-xs text-[#64748B]">Renaming updates staff, booking, queue, and reports. Changing or removing a head reroutes pending approvals only.</p>
-                  </div>
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-[#E2E8F0] bg-[#F8F9FD] text-[11px] font-bold uppercase text-[#64748B]">
-                      <tr><th className="px-5 py-3">Department</th><th className="px-4 py-3">Current head</th><th className="px-4 py-3">Staff</th><th className="px-4 py-3">Pending approvals</th><th className="px-5 py-3 text-right">Actions</th></tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F5F9]">
-                      {data.departments.map((d) => {
-                        const sCnt = data.staff.filter((s) => s.department_id === d.name).length;
-                        const pCnt = data.approvals.filter((ap) => ap.department_id === d.id && ap.status === 'pending').length;
-                        return (
-                          <tr key={d.id} className="h-[56px]">
-                            <td className="px-5 font-semibold text-[#1E293B]">{d.name}</td>
-                            <td className="px-4 text-xs">{d.head_name || <span className="font-semibold text-[#C2410C]">No reviewer</span>}</td>
-                            <td className="px-4 text-xs">{sCnt}</td>
-                            <td className="px-4 text-xs">{pCnt}</td>
-                            <td className="space-x-2 px-5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setFeeModal({
-                                  dept: d,
-                                  description: String((d as unknown as { description?: string }).description ?? ''),
-                                  serviceCode: String((d as unknown as { consultation_service_code?: string }).consultation_service_code ?? ''),
-                                  amountEtb: '',
-                                  reason: '',
-                                })}
-                                className="rounded-lg border border-[#DDD6FE] bg-[#F8F9FD] px-3 py-1.5 text-xs font-semibold text-[#582BE8] hover:bg-[#EEECFE]"
-                              >
-                                Fee &amp; details
-                              </button>
-                              <button type="button" onClick={() => setRenameModal({ dept: d, newName: d.name, reason: '' })} className="rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold text-[#1E293B] hover:bg-[#F8F9FD]">Rename</button>
-                              <button type="button" onClick={() => setHeadModal({ dept: d, headStaffId: d.head_staff_id ?? '', reason: '' })} className="rounded-lg bg-[#EEECFE] px-3 py-1.5 text-xs font-semibold text-[#4419C6]">Change head</button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+            {section === 'departments' && data && (() => {
+              const NON_MED_FALLBACK = new Set([
+                'billing', 'finance', 'pharmacy', 'laboratory', 'lab', 'nursing', 'outpatient', 'opd',
+                'imaging', 'radiology', 'inventory', 'procurement', 'reception', 'records', 'medical records',
+                'triage', 'hr', 'admin', 'administration', 'settings', 'audit',
+              ]);
+              const inferKind = (d: HospitalDepartmentRow): 'medical' | 'support' | 'admin' => {
+                if (d.department_kind === 'medical' || d.department_kind === 'support' || d.department_kind === 'admin') return d.department_kind;
+                const n = d.name.trim().toLowerCase();
+                if (['billing', 'finance', 'accounting', 'hr', 'admin', 'administration', 'settings', 'audit'].includes(n)) return 'admin';
+                if (NON_MED_FALLBACK.has(n)) return 'support';
+                return 'medical';
+              };
+              const getCurrentFee = (d: HospitalDepartmentRow): number | null => {
+                const slug = d.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+                const code = (d.consultation_service_code || `CONSULT_${slug}`).toUpperCase();
+                const today = new Date().toISOString().slice(0, 10);
+                const match = data.prices
+                  .filter((p) => p.service_code.toUpperCase() === code && p.effective_from.slice(0, 10) <= today)
+                  .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+                return match ? Number(match.amount_etb) : null;
+              };
+              const medicalDepts = data.departments.filter((d) => inferKind(d) === 'medical');
+              const supportDepts = data.departments.filter((d) => inferKind(d) !== 'medical');
 
-                {data.approvals.length > 0 && (
-                  <div className="rounded-[12px] border border-[#E2E8F0] bg-white p-5">
-                    <h3 className="mb-3 text-sm font-bold text-[#1E293B]">Approval routing status</h3>
-                    <div className="space-y-2 text-xs">
-                      {data.approvals.map((a) => (
-                        <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] p-3">
-                          <span><strong>{a.title}</strong> · {a.department_name}</span>
-                          <span className={`rounded-full px-2.5 py-0.5 font-semibold ${a.reviewer_status === 'no_reviewer' ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#EFF6FF] text-[#1D4ED8]'}`}>
-                            {a.status}: {a.reviewer_name}
-                          </span>
-                        </div>
-                      ))}
+              const renderDeptTable = (title: string, subtitle: string, rows: HospitalDepartmentRow[], showFee: boolean) => (
+                <div className="overflow-hidden rounded-[12px] border border-[#E2E8F0] bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-6 py-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#1E293B]">{title}</h2>
+                      <p className="text-xs text-[#64748B]">{subtitle}</p>
                     </div>
+                    {showFee && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalErr(null);
+                          setAddDeptModal({
+                            name: '',
+                            description: '',
+                            branchCode: data.branches[0]?.code ?? 'main',
+                            departmentKind: 'medical',
+                            amountEtb: '',
+                            headStaffId: '',
+                            reason: '',
+                          });
+                        }}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#582BE8] px-4 text-xs font-semibold text-white hover:bg-[#4419C6]"
+                      >
+                        + Add medical department
+                      </button>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
+                  {rows.length === 0 ? (
+                    <div className="p-6 text-center text-sm text-[#64748B]">
+                      {showFee ? 'No medical departments yet. Click "+ Add medical department" to create Neurology, Internal Medicine, Pediatrics, Dental, etc.' : 'No support or operational units.'}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[700px] text-left text-sm">
+                        <thead className="border-b border-[#E2E8F0] bg-[#F8F9FD] text-[11px] font-bold uppercase text-[#64748B]">
+                          <tr>
+                            <th className="px-5 py-3">Department</th>
+                            {showFee && <th className="px-4 py-3">Consult fee</th>}
+                            <th className="px-4 py-3">Current head</th>
+                            <th className="px-4 py-3">Staff</th>
+                            <th className="px-4 py-3">Pending</th>
+                            <th className="px-5 py-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F5F9]">
+                          {rows.map((d) => {
+                            const sCnt = data.staff.filter((s) => s.department_id === d.name).length;
+                            const pCnt = data.approvals.filter((ap) => ap.department_id === d.id && ap.status === 'pending').length;
+                            const fee = getCurrentFee(d);
+                            const kind = inferKind(d);
+                            return (
+                              <tr key={d.id} className={`min-h-[60px] ${!d.is_active ? 'bg-[#F8F9FD] opacity-60' : ''}`}>
+                                <td className="px-5 py-3">
+                                  <div className="flex items-center gap-2 font-semibold text-[#1E293B]">
+                                    <span>{d.name}</span>
+                                    {!d.is_active && <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-semibold text-[#64748B]">Inactive</span>}
+                                  </div>
+                                  {d.description && <p className="text-[11px] text-[#64748B]">{d.description}</p>}
+                                </td>
+                                {showFee && (
+                                  <td className="px-4 py-3 text-xs">
+                                    {fee !== null ? (
+                                      <span className="inline-flex whitespace-nowrap rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-0.5 font-semibold text-[#15803D]">{fee} ETB</span>
+                                    ) : (
+                                      <span className="inline-flex whitespace-nowrap rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-semibold text-[#C2410C]">No fee set</span>
+                                    )}
+                                  </td>
+                                )}
+                                <td className="px-4 py-3 text-xs">{d.head_name || <span className="font-semibold text-[#C2410C]">No reviewer</span>}</td>
+                                <td className="px-4 py-3 text-xs">{sCnt}</td>
+                                <td className="px-4 py-3 text-xs">{pCnt}</td>
+                                <td className="px-5 py-3 text-right">
+                                  <div className="flex flex-wrap items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModalErr(null);
+                                        setFeeModal({
+                                          dept: d,
+                                          description: String(d.description ?? ''),
+                                          serviceCode: String(d.consultation_service_code ?? ''),
+                                          amountEtb: fee !== null ? String(fee) : '',
+                                          departmentKind: kind,
+                                          reason: '',
+                                        });
+                                      }}
+                                      className="whitespace-nowrap rounded-lg border border-[#DDD6FE] bg-[#F8F9FD] px-3 py-1.5 text-xs font-semibold text-[#582BE8] hover:bg-[#EEECFE]"
+                                    >
+                                      {showFee ? 'Fee & details' : 'Edit / move'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => { setModalErr(null); setRenameModal({ dept: d, newName: d.name, reason: '' }); }}
+                                      className="whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#1E293B] hover:bg-[#F8F9FD]"
+                                    >
+                                      Rename
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => { setModalErr(null); setHeadModal({ dept: d, headStaffId: d.head_staff_id ?? '', reason: '' }); }}
+                                      className="whitespace-nowrap rounded-lg bg-[#EEECFE] px-3 py-1.5 text-xs font-semibold text-[#4419C6] hover:bg-[#E0DBFE]"
+                                    >
+                                      Change head
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void runSave(`tgl_${d.id}`, { action: 'toggle_department_active', departmentId: d.id, isActive: !d.is_active }, d.is_active ? `Deactivated ${d.name}.` : `Reactivated ${d.name}.`)}
+                                      className="whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:bg-[#F1F5F9]"
+                                    >
+                                      {d.is_active ? 'Deactivate' : 'Activate'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+
+              return (
+                <div className="space-y-5">
+                  {renderDeptTable(
+                    'Medical Departments (Clinics)',
+                    'Shown in Triage and consultation fee setup (e.g. Neurology, Neurosurgery, Internal Medicine, Pediatrics, Dental).',
+                    medicalDepts,
+                    true,
+                  )}
+                  {renderDeptTable(
+                    'Support & Operational Units',
+                    'Hospital service/module units (Billing, Pharmacy, Laboratory, Nursing, Outpatient). Hidden from the Triage medical clinic picker.',
+                    supportDepts,
+                    false,
+                  )}
+                  {data.approvals.length > 0 && (
+                    <div className="rounded-[12px] border border-[#E2E8F0] bg-white p-5">
+                      <h3 className="mb-3 text-sm font-bold text-[#1E293B]">Approval routing status</h3>
+                      <div className="space-y-2 text-xs">
+                        {data.approvals.map((a) => (
+                          <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] p-3">
+                            <span><strong>{a.title}</strong> · {a.department_name}</span>
+                            <span className={`rounded-full px-2.5 py-0.5 font-semibold ${a.reviewer_status === 'no_reviewer' ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#EFF6FF] text-[#1D4ED8]'}`}>
+                              {a.status}: {a.reviewer_name}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* 4. WARDS & BEDS */}
             {section === 'beds' && data && (
@@ -1133,42 +1257,144 @@ export default function SettingsModulePage({
         </div>
       )}
 
-      {/* Modal: Department Fee & Description (Phase 1A) */}
+      {/* Modal: Department Fee, Kind & Description (Phase 1A) */}
       {feeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132b]/55 p-4" onClick={() => setFeeModal(null)}>
           <div className="w-full max-w-md space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-bold text-[#1E293B]">Consultation fee &amp; details · {feeModal.dept.name}</h3>
+            <h3 className="text-base font-bold text-[#1E293B]">Edit department &amp; fee · {feeModal.dept.name}</h3>
+            {modalErr && <DangerBox message={modalErr} />}
             <p className="text-xs text-[#64748B]">
-              Setting a consultation fee adds an effective-dated price row in <code className="font-mono">service_prices</code>. Triage blocks sending patients to a department with no configured fee.
+              Medical clinics appear in Triage and require an effective-dated consultation fee in <code className="font-mono">service_prices</code>.
             </p>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Department description</label>
+              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Department type</label>
+              <select
+                value={feeModal.departmentKind}
+                onChange={(e) => setFeeModal({ ...feeModal, departmentKind: e.target.value as 'medical' | 'support' | 'admin' })}
+                className={FIELD_BASE}
+              >
+                <option value="medical">Medical clinic (shown in Triage &amp; Patient App)</option>
+                <option value="support">Support / Service unit (Pharmacy, Lab, Nursing…)</option>
+                <option value="admin">Admin / Finance unit (Billing, HR…)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Description</label>
               <input value={feeModal.description} onChange={(e) => setFeeModal({ ...feeModal, description: e.target.value })} placeholder="e.g. Brain & nervous system clinic" className={FIELD_BASE} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Price code (optional)</label>
-                <input value={feeModal.serviceCode} onChange={(e) => setFeeModal({ ...feeModal, serviceCode: e.target.value.toUpperCase() })} placeholder="CONSULT_NEUROLOGY" className={FIELD_BASE} />
+            {feeModal.departmentKind === 'medical' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Price code (optional)</label>
+                  <input value={feeModal.serviceCode} onChange={(e) => setFeeModal({ ...feeModal, serviceCode: e.target.value.toUpperCase() })} placeholder="CONSULT_NEUROLOGY" className={FIELD_BASE} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Consultation fee (ETB)</label>
+                  <input type="number" min={0} step="any" value={feeModal.amountEtb} onChange={(e) => setFeeModal({ ...feeModal, amountEtb: e.target.value })} placeholder="e.g. 300" className={FIELD_BASE} />
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Consultation fee (ETB)</label>
-                <input type="number" min={0} step="any" value={feeModal.amountEtb} onChange={(e) => setFeeModal({ ...feeModal, amountEtb: e.target.value })} placeholder="e.g. 300" className={FIELD_BASE} />
-              </div>
-            </div>
-            <input value={feeModal.reason} onChange={(e) => setFeeModal({ ...feeModal, reason: e.target.value })} placeholder="Reason for change" className={FIELD_BASE} />
+            )}
+            <input value={feeModal.reason} onChange={(e) => setFeeModal({ ...feeModal, reason: e.target.value })} placeholder="Reason for change (optional)" className={FIELD_BASE} />
             <div className="flex justify-end gap-2">
               <CancelActionButton onClick={() => setFeeModal(null)} />
               <SaveActionButton
                 busy={savingKey === 'fee_dept'}
-                label="Save fee & details"
+                label="Save changes"
                 onClick={() => void runSave('fee_dept', {
                   action: 'update_department_fee',
                   departmentId: feeModal.dept.id,
                   description: feeModal.description,
                   consultationServiceCode: feeModal.serviceCode,
-                  amountEtb: feeModal.amountEtb === '' ? undefined : Number(feeModal.amountEtb),
+                  departmentKind: feeModal.departmentKind,
+                  amountEtb: feeModal.departmentKind === 'medical' && feeModal.amountEtb !== '' ? Number(feeModal.amountEtb) : undefined,
                   reason: feeModal.reason,
-                }, `Updated ${feeModal.dept.name} consultation fee.`, () => setFeeModal(null))}
+                }, `Updated ${feeModal.dept.name}.`, () => setFeeModal(null))}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Add Medical Department (§16) */}
+      {addDeptModal && data && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132b]/55 p-4" onClick={() => setAddDeptModal(null)}>
+          <div className="w-full max-w-lg space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-[#1E293B]">Add department</h3>
+            {modalErr && <DangerBox message={modalErr} />}
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold text-[#64748B]">Quick-fill common medical departments (click to fill):</p>
+              <div className="flex flex-wrap gap-1.5">
+                {['Internal Medicine', 'Neurology', 'Neurosurgery', 'Pediatrics', 'General Surgery', 'Cardiology', 'Orthopedics', 'OB/GYN', 'Dental', 'Ophthalmology', 'ENT', 'Dermatology'].map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setAddDeptModal({ ...addDeptModal, name, departmentKind: 'medical' })}
+                    className="rounded-full border border-[#DDD6FE] bg-[#F8F9FD] px-2.5 py-1 text-[11px] font-semibold text-[#582BE8] hover:bg-[#EEECFE]"
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Department name *</label>
+                <input value={addDeptModal.name} onChange={(e) => setAddDeptModal({ ...addDeptModal, name: e.target.value })} placeholder="e.g. Neurology" className={FIELD_BASE} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Type</label>
+                <select value={addDeptModal.departmentKind} onChange={(e) => setAddDeptModal({ ...addDeptModal, departmentKind: e.target.value as 'medical' | 'support' | 'admin' })} className={FIELD_BASE}>
+                  <option value="medical">Medical clinic (Triage)</option>
+                  <option value="support">Support / Service unit</option>
+                  <option value="admin">Admin / Finance unit</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Description (optional)</label>
+              <input value={addDeptModal.description} onChange={(e) => setAddDeptModal({ ...addDeptModal, description: e.target.value })} placeholder="What this department treats" className={FIELD_BASE} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Branch</label>
+                <select value={addDeptModal.branchCode} onChange={(e) => setAddDeptModal({ ...addDeptModal, branchCode: e.target.value })} className={FIELD_BASE}>
+                  {data.branches.length > 0 ? data.branches.map((b) => (
+                    <option key={b.code} value={b.code}>{b.name}</option>
+                  )) : <option value="main">Main Branch</option>}
+                </select>
+              </div>
+              {addDeptModal.departmentKind === 'medical' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Consultation fee (ETB)</label>
+                  <input type="number" min={0} step="any" value={addDeptModal.amountEtb} onChange={(e) => setAddDeptModal({ ...addDeptModal, amountEtb: e.target.value })} placeholder="e.g. 400" className={FIELD_BASE} />
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Department head (optional)</label>
+              <select value={addDeptModal.headStaffId} onChange={(e) => setAddDeptModal({ ...addDeptModal, headStaffId: e.target.value })} className={FIELD_BASE}>
+                <option value="">No head yet</option>
+                {data.staff.map((s) => (
+                  <option key={s.id} value={s.id}>{s.full_name} ({s.department_id ?? 'Staff'})</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <CancelActionButton onClick={() => setAddDeptModal(null)} />
+              <SaveActionButton
+                busy={savingKey === 'add_dept'}
+                disabled={addDeptModal.name.trim().length < 2}
+                label="Add department"
+                onClick={() => void runSave('add_dept', {
+                  action: 'create_department',
+                  name: addDeptModal.name,
+                  description: addDeptModal.description,
+                  branchCode: addDeptModal.branchCode,
+                  departmentKind: addDeptModal.departmentKind,
+                  amountEtb: addDeptModal.departmentKind === 'medical' && addDeptModal.amountEtb !== '' ? Number(addDeptModal.amountEtb) : undefined,
+                  headStaffId: addDeptModal.headStaffId || null,
+                  reason: addDeptModal.reason,
+                }, `Added "${addDeptModal.name}" department.`, () => setAddDeptModal(null))}
               />
             </div>
           </div>

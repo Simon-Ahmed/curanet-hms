@@ -104,7 +104,7 @@ export default function TriageFlowPage({
         listTriageQueue(hospitalId, activeBranchId),
         supabase
           .from('hospital_departments')
-          .select('id, name')
+          .select('*')
           .eq('hospital_id', hospitalId)
           .eq('is_active', true)
           .order('name'),
@@ -114,7 +114,18 @@ export default function TriageFlowPage({
       setDoneToday(qRes.doneToday ?? []);
       if (qRes.alertLimits) setLimits({ ...DEFAULT_ALERT_LIMITS, ...qRes.alertLimits });
       if (!dRes.error && Array.isArray(dRes.data)) {
-        setDepartments(dRes.data as DeptOption[]);
+        const NON_MEDICAL_MODULES = new Set([
+          'billing', 'finance', 'pharmacy', 'laboratory', 'lab', 'nursing', 'outpatient', 'opd',
+          'imaging', 'radiology', 'inventory', 'procurement', 'reception', 'records', 'medical records',
+          'triage', 'hr', 'admin', 'administration', 'settings', 'audit',
+        ]);
+        const medicalOnly = (dRes.data as Array<{ id: string; name: string; department_kind?: string }>)
+          .filter((d) => {
+            if (d.department_kind) return d.department_kind === 'medical';
+            return !NON_MEDICAL_MODULES.has(d.name.trim().toLowerCase());
+          })
+          .map((d) => ({ id: d.id, name: d.name }));
+        setDepartments(medicalOnly);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load triage queue.');

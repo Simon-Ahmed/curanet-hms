@@ -36,6 +36,9 @@ export interface HospitalDepartmentRow {
   branch_code: string;
   head_staff_id: string | null;
   head_name: string | null;
+  description?: string;
+  consultation_service_code?: string | null;
+  department_kind?: 'medical' | 'support' | 'admin';
   is_active: boolean;
 }
 
