@@ -108,6 +108,7 @@ export default function SettingsModulePage({
   // Department rename & head modal
   const [renameModal, setRenameModal] = useState<{ dept: HospitalDepartmentRow; newName: string; reason: string } | null>(null);
   const [headModal, setHeadModal] = useState<{ dept: HospitalDepartmentRow; headStaffId: string; reason: string } | null>(null);
+  const [feeModal, setFeeModal] = useState<{ dept: HospitalDepartmentRow; description: string; serviceCode: string; amountEtb: string; reason: string } | null>(null);
 
   // Beds
   const [newBeds, setNewBeds] = useState({ wardName: 'Medical Ward A', prefix: 'Bed', count: 2, branchCode: 'main' });
@@ -589,6 +590,19 @@ export default function SettingsModulePage({
                             <td className="px-4 text-xs">{sCnt}</td>
                             <td className="px-4 text-xs">{pCnt}</td>
                             <td className="space-x-2 px-5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setFeeModal({
+                                  dept: d,
+                                  description: String((d as unknown as { description?: string }).description ?? ''),
+                                  serviceCode: String((d as unknown as { consultation_service_code?: string }).consultation_service_code ?? ''),
+                                  amountEtb: '',
+                                  reason: '',
+                                })}
+                                className="rounded-lg border border-[#DDD6FE] bg-[#F8F9FD] px-3 py-1.5 text-xs font-semibold text-[#582BE8] hover:bg-[#EEECFE]"
+                              >
+                                Fee &amp; details
+                              </button>
                               <button type="button" onClick={() => setRenameModal({ dept: d, newName: d.name, reason: '' })} className="rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold text-[#1E293B] hover:bg-[#F8F9FD]">Rename</button>
                               <button type="button" onClick={() => setHeadModal({ dept: d, headStaffId: d.head_staff_id ?? '', reason: '' })} className="rounded-lg bg-[#EEECFE] px-3 py-1.5 text-xs font-semibold text-[#4419C6]">Change head</button>
                             </td>
@@ -1113,6 +1127,48 @@ export default function SettingsModulePage({
                 disabled={renameModal.newName.trim().length < 2}
                 label="Rename department"
                 onClick={() => void runSave('ren_dept', { action: 'rename_department', departmentId: renameModal.dept.id, newName: renameModal.newName, reason: renameModal.reason }, 'Department renamed. Signed documents stay unchanged.', () => setRenameModal(null))}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Department Fee & Description (Phase 1A) */}
+      {feeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132b]/55 p-4" onClick={() => setFeeModal(null)}>
+          <div className="w-full max-w-md space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-[#1E293B]">Consultation fee &amp; details · {feeModal.dept.name}</h3>
+            <p className="text-xs text-[#64748B]">
+              Setting a consultation fee adds an effective-dated price row in <code className="font-mono">service_prices</code>. Triage blocks sending patients to a department with no configured fee.
+            </p>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Department description</label>
+              <input value={feeModal.description} onChange={(e) => setFeeModal({ ...feeModal, description: e.target.value })} placeholder="e.g. Brain & nervous system clinic" className={FIELD_BASE} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Price code (optional)</label>
+                <input value={feeModal.serviceCode} onChange={(e) => setFeeModal({ ...feeModal, serviceCode: e.target.value.toUpperCase() })} placeholder="CONSULT_NEUROLOGY" className={FIELD_BASE} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#1E293B]">Consultation fee (ETB)</label>
+                <input type="number" min={0} step="any" value={feeModal.amountEtb} onChange={(e) => setFeeModal({ ...feeModal, amountEtb: e.target.value })} placeholder="e.g. 300" className={FIELD_BASE} />
+              </div>
+            </div>
+            <input value={feeModal.reason} onChange={(e) => setFeeModal({ ...feeModal, reason: e.target.value })} placeholder="Reason for change" className={FIELD_BASE} />
+            <div className="flex justify-end gap-2">
+              <CancelActionButton onClick={() => setFeeModal(null)} />
+              <SaveActionButton
+                busy={savingKey === 'fee_dept'}
+                label="Save fee & details"
+                onClick={() => void runSave('fee_dept', {
+                  action: 'update_department_fee',
+                  departmentId: feeModal.dept.id,
+                  description: feeModal.description,
+                  consultationServiceCode: feeModal.serviceCode,
+                  amountEtb: feeModal.amountEtb === '' ? undefined : Number(feeModal.amountEtb),
+                  reason: feeModal.reason,
+                }, `Updated ${feeModal.dept.name} consultation fee.`, () => setFeeModal(null))}
               />
             </div>
           </div>

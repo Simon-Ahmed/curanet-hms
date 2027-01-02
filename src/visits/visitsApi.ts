@@ -1,5 +1,15 @@
 import { supabase } from '../lib/supabase';
-import type { ClinicalVisitRow, VisitDetailPayload } from './types';
+import type {
+  AlertLimits,
+  CashierInvoiceRow,
+  ConsultationNoteRow,
+  DoctorQueueRow,
+  OnDutyDoctor,
+  ReceptionVisitRow,
+  TriageQueueRow,
+  VisitDetailPayload,
+  VisitDiagnosisRow,
+} from './types';
 
 async function extractError(err: unknown): Promise<string> {
   if (err && typeof err === 'object') {
@@ -9,7 +19,7 @@ async function extractError(err: unknown): Promise<string> {
         const body = (await ctx.json()) as { error?: { message?: string } };
         if (body?.error?.message) return body.error.message;
       } catch {
-        // ignore
+        // ignore JSON parse errors
       }
     }
     if ('message' in err && typeof (err as { message: unknown }).message === 'string') {
@@ -27,31 +37,12 @@ export async function callVisitFlowAdmin<T = Record<string, unknown>>(
   return data as T;
 }
 
-export async function loadHospitalVisits(
-  hospitalId: string,
-  branchCode = 'all',
-): Promise<ClinicalVisitRow[]> {
-  let q = supabase
-    .from('clinical_visits')
-    .select('*, patient:clinical_patients(id, mrn, full_name, sex, age_years, phone, payer_type, card_expires_at)')
-    .eq('hospital_id', hospitalId)
-    .order('created_at', { ascending: false })
-    .limit(250);
-
-  if (branchCode && branchCode !== 'all') {
-    q = q.eq('branch_code', branchCode);
-  }
-
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return (data ?? []) as ClinicalVisitRow[];
-}
-
-export async function fetchVisitDetail(hospitalId: string, visitId: string): Promise<VisitDetailPayload> {
-  return callVisitFlowAdmin<VisitDetailPayload>({
-    action: 'get_visit_detail',
+// ── Reception ──
+export async function listReceptionVisits(hospitalId: string, branchCode = 'all') {
+  return callVisitFlowAdmin<{ visits: ReceptionVisitRow[]; cardValidityDays: number }>({
+    action: 'list_reception_visits',
     hospitalId,
-    visitId,
+    branchCode,
   });
 }
 
@@ -63,20 +54,84 @@ export async function startOutpatientVisit(params: {
   entryRoute: 'walk_in' | 'returning' | 'app_booking' | 'emergency';
   isEmergency?: boolean;
   exemptionCategory?: string;
-  chiefComplaint?: string;
-}): Promise<{ visit: ClinicalVisitRow; alreadyCheckedIn?: boolean }> {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow; alreadyCheckedIn?: boolean }>({
+}) {
+  return callVisitFlowAdmin<{ visit: ReceptionVisitRow; sentMessage?: string; alreadyCheckedIn?: boolean }>({
     action: 'start_visit',
     ...params,
   });
 }
 
-export async function clearVisitPayment(hospitalId: string, visitId: string, paymentMethod: string) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'record_payment_cleared',
+export async function logPatientCardPrint(hospitalId: string, visitId: string) {
+  return callVisitFlowAdmin<{ printCount: number }>({
+    action: 'print_card_log',
     hospitalId,
     visitId,
-    paymentMethod,
+  });
+}
+
+// ── Cashier ──
+export async function listCashierQueue(hospitalId: string, branchCode = 'all') {
+  return callVisitFlowAdmin<{
+    invoices: CashierInvoiceRow[];
+    enabledPaymentMethods: Array<{ id: string; label?: string; enabled: boolean }>;
+  }>({
+    action: 'list_cashier_queue',
+    hospitalId,
+    branchCode,
+  });
+}
+
+export async function clearVisitPayment(params: {
+  hospitalId: string;
+  visitId: string;
+  invoiceId?: string;
+  paymentMethod: string;
+  referenceNumber?: string;
+  expectedVersion?: number;
+}) {
+  return callVisitFlowAdmin<{ visit: { id: string; status: string; version: number }; invoice: CashierInvoiceRow }>({
+    action: 'record_payment_cleared',
+    ...params,
+  });
+}
+
+// ── Triage ──
+export async function listTriageQueue(hospitalId: string, branchCode = 'all') {
+  return callVisitFlowAdmin<{
+    queue: TriageQueueRow[];
+    waitingForDoctor: TriageQueueRow[];
+    doneToday: Array<{ id: string; visit_id: string | null; urgency: string; chief_complaint: string; recorded_by_name: string; recorded_at: string; patient?: { mrn: string; full_name: string; age_years: number; sex: string } | null }>;
+    alertLimits: AlertLimits;
+  }>({
+    action: 'list_triage_queue',
+    hospitalId,
+    branchCode,
+  });
+}
+
+export async function listOnDutyDoctors(hospitalId: string, departmentId?: string | null, departmentName?: string | null) {
+  return callVisitFlowAdmin<{ doctors: OnDutyDoctor[] }>({
+    action: 'list_on_duty_doctors',
+    hospitalId,
+    departmentId,
+    departmentName,
+  });
+}
+
+export async function recallTriagePatient(hospitalId: string, visitId: string) {
+  return callVisitFlowAdmin<{ recallCount: number }>({
+    action: 'recall_triage',
+    hospitalId,
+    visitId,
+  });
+}
+
+export async function saveTriageDraft(hospitalId: string, visitId: string, draft: Record<string, string>) {
+  return callVisitFlowAdmin<{ saved: boolean }>({
+    action: 'save_triage_draft',
+    hospitalId,
+    visitId,
+    draft,
   });
 }
 
@@ -85,8 +140,14 @@ export async function completeVisitTriage(params: {
   visitId: string;
   departmentId?: string | null;
   departmentName: string;
-  urgency: string;
+  assignedDoctorId?: string | null;
+  doctorChangeReason?: string;
+  urgency: 'red' | 'orange' | 'yellow' | 'green';
   chiefComplaint: string;
+  duration?: string;
+  pregnancyStatus?: string;
+  allergiesText?: string;
+  currentMeds?: string;
   notes?: string;
   tempC?: string;
   bpSystolic?: string;
@@ -95,102 +156,122 @@ export async function completeVisitTriage(params: {
   respRate?: string;
   spo2Pct?: string;
   weightKg?: string;
+  heightCm?: string;
   painScore?: string;
+  sendToEmergency?: boolean;
+  expectedVersion?: number;
 }) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
+  return callVisitFlowAdmin<{ visit: TriageQueueRow; alertWarnings: string[]; bmi: number | null }>({
     action: 'complete_triage',
     ...params,
   });
 }
 
-export async function startVisitConsultation(hospitalId: string, visitId: string) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'start_consultation',
-    hospitalId,
-    visitId,
-  });
-}
-
-export async function saveDoctorAssessment(
-  hospitalId: string,
-  visitId: string,
-  diagnosis: string,
-  clinicalSummary: string,
-) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'doctor_save_assessment',
-    hospitalId,
-    visitId,
-    diagnosis,
-    clinicalSummary,
-  });
-}
-
-export async function orderDiagnosticBatch(params: {
+export async function reassignWaitingDoctor(params: {
   hospitalId: string;
   visitId: string;
-  priority: 'Routine' | 'Urgent' | 'STAT';
-  isRepeat: boolean;
-  repeatReason?: string;
-  labTests: Array<{ testName: string; specimenType: string; serviceCode: string }>;
-  imagingTests: Array<{ modality: string; studyName: string; serviceCode: string; indication?: string }>;
-}) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'doctor_order_batch',
-    ...params,
-  });
-}
-
-export async function rejectSampleForVisit(hospitalId: string, visitId: string, labOrderId: string, reason: string) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'mark_sample_rejected',
-    hospitalId,
-    visitId,
-    labOrderId,
-    reason,
-  });
-}
-
-export async function recollectSampleForVisit(hospitalId: string, visitId: string, labOrderId: string) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'recollect_rejected_sample',
-    hospitalId,
-    visitId,
-    labOrderId,
-  });
-}
-
-export async function finalizeVisitOutcome(params: {
-  hospitalId: string;
-  visitId: string;
-  outcome: 'no_test_no_meds' | 'no_meds' | 'admitted' | 'referred_internal' | 'referred_external' | 'follow_up';
-  notes?: string;
-  targetWard?: string;
-  toDepartmentId?: string | null;
-  toDepartmentName?: string;
-  destinationHospital?: string;
-  urgency?: string;
-  followUpDate?: string;
-  followUpTime?: string;
-}) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow }>({
-    action: 'doctor_finalize_outcome',
-    ...params,
-  });
-}
-
-export async function markVisitLeftEarlyOrCancel(params: {
-  hospitalId: string;
-  visitId: string;
-  kind: 'left_early' | 'cancel';
+  newDoctorId: string;
   reason: string;
-  requestRefund: boolean;
 }) {
-  return callVisitFlowAdmin<{ visit: ClinicalVisitRow; refundRequestId?: string | null; totalPaid?: number }>({
-    action: params.kind === 'left_early' ? 'mark_left_early' : 'cancel_visit',
-    hospitalId: params.hospitalId,
-    visitId: params.visitId,
-    reason: params.reason,
-    requestRefund: params.requestRefund,
+  return callVisitFlowAdmin<{ visit: TriageQueueRow }>({
+    action: 'reassign_doctor',
+    ...params,
+  });
+}
+
+// ── Doctor ──
+export async function listDoctorQueue(hospitalId: string) {
+  return callVisitFlowAdmin<{
+    waiting: DoctorQueueRow[];
+    inConsultation: DoctorQueueRow[];
+    completedToday: DoctorQueueRow[];
+    duty: { duty_status: 'on_duty' | 'off_duty'; room_number: string; department_id: string; licence_number?: string | null; licence_expiry_date?: string | null };
+  }>({
+    action: 'list_doctor_queue',
+    hospitalId,
+  });
+}
+
+export async function setMyDutyStatus(hospitalId: string, dutyStatus: 'on_duty' | 'off_duty', roomNumber?: string) {
+  return callVisitFlowAdmin<{ staff: { duty_status: string; room_number: string } }>({
+    action: 'set_my_duty_status',
+    hospitalId,
+    dutyStatus,
+    roomNumber,
+  });
+}
+
+export async function fetchVisitDetail(hospitalId: string, visitId: string): Promise<VisitDetailPayload> {
+  return callVisitFlowAdmin<VisitDetailPayload>({
+    action: 'get_visit_detail',
+    hospitalId,
+    visitId,
+  });
+}
+
+export async function callDoctorPatient(hospitalId: string, visitId: string, expectedVersion?: number) {
+  return callVisitFlowAdmin<{ visit: DoctorQueueRow }>({
+    action: 'call_patient',
+    hospitalId,
+    visitId,
+    expectedVersion,
+  });
+}
+
+export async function recallDoctorPatient(hospitalId: string, visitId: string, returnToQueue = false, expectedVersion?: number) {
+  return callVisitFlowAdmin<{ visit: DoctorQueueRow }>({
+    action: 'recall_patient',
+    hospitalId,
+    visitId,
+    returnToQueue,
+    expectedVersion,
+  });
+}
+
+export async function saveDoctorDraftNote(params: {
+  hospitalId: string;
+  visitId: string;
+  historyText: string;
+  examText: string;
+  assessmentText: string;
+  planText: string;
+  adviceText: string;
+  followUpDate?: string;
+}) {
+  return callVisitFlowAdmin<{ draftNote: ConsultationNoteRow }>({
+    action: 'save_note_draft',
+    ...params,
+  });
+}
+
+export async function addVisitDiagnosis(params: {
+  hospitalId: string;
+  visitId: string;
+  diagnosisName: string;
+  icdCode?: string;
+  certainty: 'suspected' | 'probable' | 'confirmed';
+  isPrimary?: boolean;
+  notes?: string;
+}) {
+  return callVisitFlowAdmin<{ diagnosis: VisitDiagnosisRow }>({
+    action: 'add_diagnosis',
+    ...params,
+  });
+}
+
+export async function signAndFinishVisit(params: {
+  hospitalId: string;
+  visitId: string;
+  historyText: string;
+  examText: string;
+  assessmentText: string;
+  planText: string;
+  adviceText: string;
+  followUpDate?: string;
+  expectedVersion?: number;
+}) {
+  return callVisitFlowAdmin<{ visit: DoctorQueueRow; signedNote: ConsultationNoteRow }>({
+    action: 'sign_and_finish',
+    ...params,
   });
 }

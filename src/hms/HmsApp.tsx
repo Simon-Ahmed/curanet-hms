@@ -93,8 +93,14 @@ import {
   NurseWorkstationPage,
 } from '../nurse/NursePages';
 import { ENTERPRISE_MODULE_IDS } from '../nurse/types';
-import VisitQueueBoard from '../visits/VisitQueueBoard';
+import ReceptionFlowPage from '../visits/ReceptionFlowPage';
+import CashierFlowPage from '../visits/CashierFlowPage';
+import TriageFlowPage from '../visits/TriageFlowPage';
+import DoctorFlowPage from '../visits/DoctorFlowPage';
 import VisitDetailPage from '../visits/VisitDetailPage';
+import { resolveFlowMenus } from '../visits/visitLogic';
+import type { FlowMenuKey } from '../visits/types';
+import { isAssignmentActive } from '../roles/types';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -160,11 +166,17 @@ export default function HmsApp() {
   } | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [showMySignIns, setShowMySignIns] = useState(false);
+  const [selectedRoleFilterId, setSelectedRoleFilterId] = useState<string>('all');
   const loggedBlockedRef = useRef<Set<string>>(new Set());
 
   const activeModuleId = useMemo(() => {
     const cleaned = location.pathname.replace(/^\/hms\/?/, '').split('/')[0];
     return cleaned || 'overview';
+  }, [location.pathname]);
+
+  const activeFlowKey = useMemo<FlowMenuKey | null>(() => {
+    const m = location.pathname.match(/^\/hms\/flow\/(reception|cashier|triage|doctor)/);
+    return m ? (m[1] as FlowMenuKey) : null;
   }, [location.pathname]);
 
   const userId = user?.id ?? null;
@@ -459,17 +471,52 @@ export default function HmsApp() {
     [assignedRoleId, roles],
   );
 
-  // Live granular permission union (multi-role + temporary expiry + blocked rules)
+  // Active DB role assignments for Role Switcher (§1: multi-role users switch between assigned roles only!)
+  const activeAssignedRoles = useMemo(() => {
+    if (!granularData) return [];
+    const activeRoleIds = new Set(
+      granularData.assignments.filter((a) => isAssignmentActive(a, nowTick)).map((a) => a.role_id),
+    );
+    return granularData.roles.filter((r) => r.status === 'active' && activeRoleIds.has(r.id));
+  }, [granularData, nowTick]);
+
+  // Live granular permission union (multi-role + Role Switcher + temporary expiry + blocked rules)
   const granularComputed = useMemo(() => {
     if (!granularData) return null;
+    const scopedAssignments =
+      selectedRoleFilterId !== 'all' && activeAssignedRoles.some((r) => r.id === selectedRoleFilterId)
+        ? granularData.assignments.filter((a) => a.role_id === selectedRoleFilterId)
+        : granularData.assignments;
     return computeEffectiveGranularPermissions({
-      assignments: granularData.assignments,
+      assignments: scopedAssignments,
       roles: granularData.roles,
       rolePermissions: granularData.rolePermissions,
       permissionsCatalog: granularData.permissions,
       nowMs: nowTick,
     });
-  }, [granularData, nowTick]);
+  }, [activeAssignedRoles, granularData, nowTick, selectedRoleFilterId]);
+
+  const enabledHospitalModuleIds = useMemo(() => {
+    const allowedByPlan = new Set(plan.allowed_module_ids);
+    const selectedByHospital = new Set((config?.services?.selected ?? []).map((id) => id.toLowerCase()));
+    const set = new Set<string>();
+    for (const mod of catalogue) {
+      const planOk = mod.is_core || (mod.status === 'ready' && allowedByPlan.has(mod.id));
+      const hospOk = mod.is_core || selectedByHospital.has(mod.id);
+      if (planOk && hospOk) set.add(mod.id);
+    }
+    return set;
+  }, [catalogue, config?.services?.selected, plan.allowed_module_ids]);
+
+  // Pure §17 permission-based flow menus — ZERO role-name checks!
+  const flowMenus = useMemo(() => {
+    if (!granularComputed) return [];
+    return resolveFlowMenus({
+      allowedPermissionIds: granularComputed.allowedPermissionIds,
+      enabledModuleIds: enabledHospitalModuleIds,
+      isAdminAccount: activeRole?.id === 'hospital_admin' && selectedRoleFilterId === 'all',
+    });
+  }, [activeRole?.id, enabledHospitalModuleIds, granularComputed, selectedRoleFilterId]);
 
   // Strict 4-level access rule: Plan > Hospital Enabled > Assigned Role(s) > Action
   const effectivePermissions: Record<string, ModulePermissionSet> = useMemo(() => {
@@ -527,7 +574,11 @@ export default function HmsApp() {
     if (location.pathname.startsWith('/hms/patient/')) return;
     const isRestrictedClinical = activeModuleId === 'diagnose' || activeModuleId === 'prescribe';
     let blockedReason: string | null = null;
-    if (isRestrictedClinical) {
+    if (activeFlowKey) {
+      if (!flowMenus.includes(activeFlowKey)) {
+        blockedReason = `Direct URL blocked: lacks permission or enabled module for /hms/flow/${activeFlowKey}`;
+      }
+    } else if (isRestrictedClinical) {
       const neededPerm = activeModuleId === 'diagnose' ? 'medical_records.diagnose' : 'medical_records.prescribe';
       const allowed = granularComputed
         ? granularComputed.allowedPermissionIds.has(neededPerm)
@@ -549,7 +600,7 @@ export default function HmsApp() {
       }
     }
     if (!blockedReason) return;
-    const key = `${hospital.id}:${activeModuleId}`;
+    const key = `${hospital.id}:${activeFlowKey ? `flow:${activeFlowKey}` : activeModuleId}`;
     if (loggedBlockedRef.current.has(key)) return;
     loggedBlockedRef.current.add(key);
     const evPayload = {
@@ -564,7 +615,7 @@ export default function HmsApp() {
     void callAuditAdmin({ action: 'log_client_event', hospitalId: hospital.id, ...evPayload }).catch(() => {
       queueOfflineAuditEvent(evPayload);
     });
-  }, [activeModuleId, activeRole, catalogue, config?.services?.selected, effectivePermissions, granularComputed, hospital, loading, location.pathname, plan.allowed_module_ids]);
+  }, [activeFlowKey, activeModuleId, activeRole, catalogue, config?.services?.selected, effectivePermissions, flowMenus, granularComputed, hospital, loading, location.pathname, plan.allowed_module_ids]);
 
   const selectModule = (id: string) => {
     setMobileOpen(false);
@@ -748,9 +799,54 @@ export default function HmsApp() {
     setMobileOpen(false);
     navigate(`/hms/patient/${patientId}${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`);
   };
-  const openVisit = (visitId: string) => {
-    setMobileOpen(false);
-    navigate(`/hms/visit/${visitId}`);
+  const renderFlowPage = (key: FlowMenuKey) => {
+    const perms = granularComputed?.allowedPermissionIds ?? new Set<string>();
+    const isAdminAll = activeRole.id === 'hospital_admin' && selectedRoleFilterId === 'all';
+    const has = (p: string) => isAdminAll || perms.has(p);
+    if (!flowMenus.includes(key)) {
+      return <NoAccessView moduleId={`flow/${key}`} reason="role" />;
+    }
+    switch (key) {
+      case 'reception':
+        return (
+          <ReceptionFlowPage
+            hospitalId={hospital.id}
+            hospitalName={hospitalName}
+            activeBranchId={activeBranchId}
+            brandColor={brandColor}
+            canCreateVisit={has('patient_registration.create') || has('appointments.check_in') || has('appointments.manage_queue')}
+            canPrintCard={has('patient_registration.print_card') || has('patient_registration.edit')}
+            onOpenRegistration={() => navigate('/hms/patient_registration')}
+          />
+        );
+      case 'cashier':
+        return (
+          <CashierFlowPage
+            hospitalId={hospital.id}
+            hospitalName={hospitalName}
+            activeBranchId={activeBranchId}
+            brandColor={brandColor}
+            canTakePayment={has('billing.take_payment')}
+          />
+        );
+      case 'triage':
+        return (
+          <TriageFlowPage
+            hospitalId={hospital.id}
+            activeBranchId={activeBranchId}
+            brandColor={brandColor}
+            canPerformTriage={has('triage.create') || has('triage.edit')}
+            canReassignDoctor={has('triage.reassign_doctor') || has('triage.create')}
+          />
+        );
+      case 'doctor':
+        return (
+          <DoctorFlowPage
+            hospitalId={hospital.id}
+            brandColor={brandColor}
+          />
+        );
+    }
   };
 
   const renderMain = () => {
@@ -759,12 +855,13 @@ export default function HmsApp() {
         <VisitDetailPage
           hospitalId={hospital.id}
           visitId={routeVisitId}
-          config={effectiveConfig}
-          activeRoleId={activeRole.id}
           brandColor={brandColor}
-          onBack={() => navigate('/hms/outpatient')}
+          onBack={() => navigate(flowMenus[0] ? `/hms/flow/${flowMenus[0]}` : '/hms')}
         />
       );
+    }
+    if (activeFlowKey) {
+      return renderFlowPage(activeFlowKey);
     }
     if (routePatientId) {
       return (
@@ -804,7 +901,11 @@ export default function HmsApp() {
         case 'medical_records':
           return <NursePatientsPage actor={clinicalActor} onOpenPatient={openPatient} />;
         case 'outpatient':
-          return <VisitQueueBoard {...pageProps} onOpenVisit={openVisit} />;
+          return flowMenus.includes('triage')
+            ? renderFlowPage('triage')
+            : flowMenus.includes('doctor')
+              ? renderFlowPage('doctor')
+              : <NoAccessView moduleId="outpatient" reason="role" />;
         case 'appointments':
           return <NurseQueuePage actor={clinicalActor} effectivePermissions={effectivePermissions} onOpenPatient={openPatient} />;
         case 'triage':
@@ -836,7 +937,11 @@ export default function HmsApp() {
       case 'patient_registration':
         return <PatientsModulePage {...pageProps} />;
       case 'outpatient':
-        return <VisitQueueBoard {...pageProps} onOpenVisit={openVisit} />;
+        if (flowMenus.includes('doctor')) return renderFlowPage('doctor');
+        if (flowMenus.includes('triage')) return renderFlowPage('triage');
+        if (flowMenus.includes('cashier')) return renderFlowPage('cashier');
+        if (flowMenus.includes('reception')) return renderFlowPage('reception');
+        return <NoAccessView moduleId="outpatient" reason="role" />;
       case 'appointments':
         return <LiveAppointmentsPage {...pageProps} />;
       case 'laboratory':
@@ -904,6 +1009,44 @@ export default function HmsApp() {
       </div>
 
       <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+        {flowMenus.length > 0 && (
+          <div>
+            <p className="px-2.5 pb-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-white/40">
+              Patient Flow
+            </p>
+            <div className="space-y-0.5">
+              {flowMenus.map((fk) => {
+                const meta: Record<FlowMenuKey, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
+                  reception: { label: 'Reception', icon: UserPlus },
+                  cashier: { label: 'Cashier', icon: CreditCard },
+                  triage: { label: 'Triage', icon: Activity },
+                  doctor: { label: 'My Patients', icon: Stethoscope },
+                };
+                const Icon = meta[fk].icon;
+                const active = activeFlowKey === fk;
+                return (
+                  <button
+                    key={fk}
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      navigate(`/hms/flow/${fk}`);
+                    }}
+                    style={active ? { backgroundColor: brandColor } : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition ${
+                      active
+                        ? 'text-white shadow-sm'
+                        : 'text-white/72 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{meta[fk].label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {Object.entries(grouped).map(([group, mods]) => (
           <div key={group}>
             <p className="px-2.5 pb-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-white/40">
@@ -1014,9 +1157,23 @@ export default function HmsApp() {
                 ))}
               </select>
             )}
-            <span className="rounded-full border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1 text-[11px] font-semibold text-[#4620c4]">
-              {activeRole.name}
-            </span>
+            {activeAssignedRoles.length > 1 ? (
+              <select
+                value={selectedRoleFilterId}
+                onChange={(e) => setSelectedRoleFilterId(e.target.value)}
+                aria-label="Switch active role"
+                className="rounded-full border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1 text-[11px] font-semibold text-[#4620c4] outline-none focus:border-[#582BE8]"
+              >
+                <option value="all">All my roles ({activeAssignedRoles.length})</option>
+                {activeAssignedRoles.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="rounded-full border border-[#ddd5fa] bg-[#f4f1fd] px-3 py-1 text-[11px] font-semibold text-[#4620c4]">
+                {activeAssignedRoles[0]?.name || activeRole.name}
+              </span>
+            )}
           </div>
         </header>
 
