@@ -466,10 +466,6 @@ export default function HmsApp() {
 
   const config: OnboardingConfiguration | null = version?.configuration ?? null;
   const roles = config?.roles?.templates ?? [];
-  const activeRole = useMemo(
-    () => roles.find((r) => r.id === assignedRoleId) ?? null,
-    [assignedRoleId, roles],
-  );
 
   // Active DB role assignments for Role Switcher (§1: multi-role users switch between assigned roles only!)
   const activeAssignedRoles = useMemo(() => {
@@ -479,6 +475,51 @@ export default function HmsApp() {
     );
     return granularData.roles.filter((r) => r.status === 'active' && activeRoleIds.has(r.id));
   }, [granularData, nowTick]);
+
+  const activeRole = useMemo(() => {
+    const matchedTemplate = roles.find((r) => r.id === assignedRoleId);
+    if (matchedTemplate) return matchedTemplate;
+    // Live DB role fallback (§17: custom roles & roles added after onboarding must work!)
+    const dbRole =
+      (selectedRoleFilterId !== 'all'
+        ? activeAssignedRoles.find((r) => r.id === selectedRoleFilterId)
+        : null) ??
+      activeAssignedRoles.find((r) => r.slug === assignedRoleId) ??
+      activeAssignedRoles[0];
+    if (!dbRole) return null;
+    return {
+      id: dbRole.slug || dbRole.id,
+      name: dbRole.name,
+      description: dbRole.description || '',
+      scope: (dbRole.data_reach === 'whole_hospital'
+        ? 'organization'
+        : dbRole.data_reach === 'own_branch'
+          ? 'branch'
+          : 'department') as 'organization' | 'branch' | 'department',
+      capabilities: {
+        manageUsers: false,
+        manageSettings: false,
+        manageFinancial: false,
+        viewClinical: false,
+        editClinical: false,
+        viewFinancial: false,
+        manageInventory: false,
+        dispenseMedication: false,
+        orderSupplies: false,
+        approvePurchases: false,
+        viewReports: false,
+        exportData: false,
+        releaseResults: false,
+        manageAppointments: false,
+        registerPatients: false,
+        processPayments: false,
+        applyDiscounts: false,
+      },
+      sensitivity: [],
+      requiresReview: false,
+      clinicalAccessJustified: Boolean(dbRole.licence_required),
+    };
+  }, [activeAssignedRoles, assignedRoleId, roles, selectedRoleFilterId]);
 
   // Live granular permission union (multi-role + Role Switcher + temporary expiry + blocked rules)
   const granularComputed = useMemo(() => {
